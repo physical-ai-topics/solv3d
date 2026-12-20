@@ -9,6 +9,7 @@ public struct MaterialDef: Sendable, Codable {
     public var emission: Float
     public var pattern: Int32      // 0=solid, 1=wood, 2=checker, 3=brushed, 4=marble, 5=grid
     public var patternScale: Float
+    public var densityKgM3: Double
 
     public init(
         name: String = "default",
@@ -17,7 +18,8 @@ public struct MaterialDef: Sendable, Codable {
         roughness: Float = 0.45,
         emission: Float = 0.0,
         pattern: Int32 = 0,
-        patternScale: Float = 10.0
+        patternScale: Float = 10.0,
+        densityKgM3: Double = 1200.0
     ) {
         self.name = name
         self.color = color
@@ -26,6 +28,25 @@ public struct MaterialDef: Sendable, Codable {
         self.emission = emission
         self.pattern = pattern
         self.patternScale = patternScale
+        self.densityKgM3 = densityKgM3
+    }
+
+    public static func defaultDensity(for name: String) -> Double {
+        switch name.lowercased() {
+        case "ceramic", "porcelain": return 2400.0
+        case "walnut", "wood", "oak": return 650.0
+        case "steel", "stainless", "iron", "dark_metal": return 7850.0
+        case "aluminum", "alu", "anodized_orange", "orange", "anodized_blue", "blue": return 2700.0
+        case "titanium": return 4430.0
+        case "brass": return 8500.0
+        case "gold": return 19300.0
+        case "copper": return 8960.0
+        case "rubber", "tpu": return 1150.0
+        case "plastic", "pla", "abs": return 1240.0
+        case "carbon": return 1600.0
+        case "marble": return 2700.0
+        default: return 1200.0
+        }
     }
 
     public static func srgbToLinear(_ c: Vec3) -> Vec3 {

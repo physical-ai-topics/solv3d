@@ -69,10 +69,11 @@ func printUsage() {
 
     Usage:
       solv3d spec                                          Print compact language spec (~950 tokens)
-      solv3d eval [--json] [--export out.glb|stl|obj] [--res 72] [--set k=v] <file.s3d | ->
+      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf] [--res 72] [--set k=v] <file.s3d | ->
       solv3d diagnose --out sheet.png [--json] [--set k=v] <file.s3d | ->
-      solv3d render --out img.png [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb] <file.s3d | ->
+      solv3d render --out img.png [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
+      solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
       solv3d serve [--port 3333] <file.s3d>                Start interactive live GPU studio
       solv3d bench <file.s3d>                              Benchmark eval, GPU render, 6-view sheet & GLB export
@@ -187,8 +188,25 @@ func runMain() throws {
             sheetMs = DiagnosticsEngine.roundTo(ms, 2)
         }
         for expPath in exports {
-            let (tris, verts, ms) = try MeshExporter.exportScene(scene: scene, to: expPath, metal: metal, resolution: meshRes)
-            exportStats.append(ExportStat(path: expPath, triangles: tris, vertices: verts, export_ms: DiagnosticsEngine.roundTo(ms, 2)))
+            let ext = URL(fileURLWithPath: expPath).pathExtension.lowercased()
+            if ext == "xml" || ext == "urdf" {
+                let tSim0 = CFAbsoluteTimeGetCurrent()
+                let url = URL(fileURLWithPath: expPath)
+                let stem = url.deletingPathExtension().lastPathComponent
+                let stlName = "\(stem)_mesh.stl"
+                let stlPath = url.deletingLastPathComponent().appendingPathComponent(stlName).path
+                let (tris, verts, _) = try MeshExporter.exportScene(scene: scene, to: stlPath, metal: metal, resolution: meshRes)
+                if ext == "xml" {
+                    try SimExporter.exportMJCF(scene: scene, diagnostics: diag, to: expPath, stlRelativePath: stlName, bodyName: stem)
+                } else {
+                    try SimExporter.exportURDF(scene: scene, diagnostics: diag, to: expPath, stlRelativePath: stlName, robotName: stem)
+                }
+                let ms = (CFAbsoluteTimeGetCurrent() - tSim0) * 1000.0
+                exportStats.append(ExportStat(path: expPath, triangles: tris, vertices: verts, export_ms: DiagnosticsEngine.roundTo(ms, 2)))
+            } else {
+                let (tris, verts, ms) = try MeshExporter.exportScene(scene: scene, to: expPath, metal: metal, resolution: meshRes)
+                exportStats.append(ExportStat(path: expPath, triangles: tris, vertices: verts, export_ms: DiagnosticsEngine.roundTo(ms, 2)))
+            }
         }
 
         if jsonMode {
@@ -413,6 +431,45 @@ func runMain() throws {
         let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
         let achievedFps = DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
         print("{\"ok\":true,\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gif\":\"\(outGIF ?? "")\",\"gpu\":\"\(metal.gpuName)\"}")
+
+    case "dataset":
+        var outDir = "out/dataset"
+        var count = 16
+        var seed = 42
+        var meshRes = 56
+        var filePath: String? = nil
+        var i = 1
+        while i < args.count {
+            let a = args[i]
+            switch a {
+            case "--out-dir", "-o":
+                i += 1; guard i < args.count else { throw CLIError("missing --out-dir") }
+                outDir = args[i]
+            case "--count", "-n":
+                i += 1; guard i < args.count else { throw CLIError("missing --count") }
+                count = max(1, min(500, Int(args[i]) ?? 16))
+            case "--seed":
+                i += 1; guard i < args.count else { throw CLIError("missing --seed") }
+                seed = Int(args[i]) ?? 42
+            case "--res":
+                i += 1; guard i < args.count else { throw CLIError("missing --res") }
+                meshRes = max(24, min(128, Int(args[i]) ?? 56))
+            default:
+                if !a.hasPrefix("-") { filePath = a }
+            }
+            i += 1
+        }
+        guard let srcPath = filePath else { throw CLIError("missing template .s3d file") }
+        let metal = try MetalEngine()
+        let manifest = try DatasetFactory.generate(
+            templatePath: srcPath,
+            outDir: outDir,
+            count: count,
+            seed: seed,
+            meshRes: meshRes,
+            metal: metal
+        )
+        try printJSON(manifest)
 
     case "serve":
         var port: UInt16 = 3333

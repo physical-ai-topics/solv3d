@@ -7,6 +7,8 @@ public struct PartDiagnostics: Sendable, Codable {
     public let components: Int
     public let volume_m3: Double
     public let volume_ml: Double
+    public let mass_kg: Double
+    public let inertia_diag: [Double]
     public let surface_area_m2: Double
     public let bbox_min: [Double]
     public let bbox_max: [Double]
@@ -56,7 +58,7 @@ public struct SceneDiagnosticsReport: Sendable, Codable {
 }
 
 public enum DiagnosticsEngine {
-    public static func analyzePart(_ part: PartObj, resolution: Int = 28) -> PartDiagnostics {
+    public static func analyzePart(_ part: PartObj, resolution: Int = 28, densityKgM3: Double = 1200.0) -> PartDiagnostics {
         let ops = SDFCompiler.compile(part.node)
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.04, 1e-4)
@@ -68,6 +70,8 @@ public enum DiagnosticsEngine {
 
         var insideCount = 0
         var comSum = SIMD3<Double>(0, 0, 0)
+        var insidePts: [SIMD3<Double>] = []
+        insidePts.reserveCapacity(n * n * n / 4)
         var gridInside = [UInt8](repeating: 0, count: n * n * n)
 
         var surfacePoints: [(Vec3, Vec3)] = []
@@ -87,7 +91,9 @@ public enum DiagnosticsEngine {
                     let d = SDFEvaluator.eval(ops, p).x
                     if d <= 0 {
                         insideCount += 1
-                        comSum += SIMD3<Double>(Double(x), Double(y), Double(z))
+                        let dp = SIMD3<Double>(Double(x), Double(y), Double(z))
+                        comSum += dp
+                        insidePts.append(dp)
                         gridInside[(iz * n + iy) * n + ix] = 1
                         minZ = min(minZ, z)
                         actualMin = simd_min(actualMin, p)
@@ -111,6 +117,8 @@ public enum DiagnosticsEngine {
                 components: 0,
                 volume_m3: 0,
                 volume_ml: 0,
+                mass_kg: 0,
+                inertia_diag: [1e-6, 1e-6, 1e-6],
                 surface_area_m2: 0,
                 bbox_min: [Double(bb.min.x), Double(bb.min.y), Double(bb.min.z)],
                 bbox_max: [Double(bb.max.x), Double(bb.max.y), Double(bb.max.z)],
@@ -124,7 +132,17 @@ public enum DiagnosticsEngine {
         }
 
         let vol = Double(insideCount) * cellVol
+        let mass = max(vol * densityKgM3, 1e-5)
         let com = comSum / Double(insideCount)
+        let dm = mass / Double(insideCount)
+        var ixx = 0.0, iyy = 0.0, izz = 0.0
+        for pt in insidePts {
+            let r = pt - com
+            ixx += dm * (r.y * r.y + r.z * r.z)
+            iyy += dm * (r.x * r.x + r.z * r.z)
+            izz += dm * (r.x * r.x + r.y * r.y)
+        }
+        ixx = max(ixx, 1e-7); iyy = max(iyy, 1e-7); izz = max(izz, 1e-7)
 
         // Connected components via BFS on inside voxels
         let components = countComponents(grid: gridInside, n: n)
@@ -220,6 +238,8 @@ public enum DiagnosticsEngine {
             components: components,
             volume_m3: roundTo(vol, 9),
             volume_ml: roundTo(vol * 1e6, 3),
+            mass_kg: roundTo(mass, 5),
+            inertia_diag: [roundTo(ixx, 8), roundTo(iyy, 8), roundTo(izz, 8)],
             surface_area_m2: roundTo(surfArea, 6),
             bbox_min: [roundTo(Double(fMin.x), 5), roundTo(Double(fMin.y), 5), roundTo(Double(fMin.z), 5)],
             bbox_max: [roundTo(Double(fMax.x), 5), roundTo(Double(fMax.y), 5), roundTo(Double(fMax.z), 5)],
@@ -294,7 +314,12 @@ public enum DiagnosticsEngine {
 
     public static func analyzeScene(_ scene: EvaluatedScene, resolution: Int = 26, solveReport: SolveReport? = nil, startTime: CFAbsoluteTime) -> SceneDiagnosticsReport {
         let vis = scene.visibleParts
-        let partDiags = vis.map { analyzePart($0, resolution: resolution) }
+        let partDiags = vis.map { p -> PartDiagnostics in
+            let mid = max(0, min(Int(p.materialIndex), max(scene.materials.count - 1, 0)))
+            let mat = scene.materials[mid]
+            let rho = MaterialDef.defaultDensity(for: mat.name)
+            return analyzePart(p, resolution: resolution, densityKgM3: rho)
+        }
         var diagMap: [String: PartDiagnostics] = [:]
         for d in partDiags { diagMap[d.name] = d }
 
@@ -443,6 +468,9 @@ public enum DiagnosticsEngine {
             case "volume":
                 guard let pn = identName(args.first?.value), let d = diagMap[pn] else { return nil }
                 return d.volume_m3
+            case "mass":
+                guard let pn = identName(args.first?.value), let d = diagMap[pn] else { return nil }
+                return d.mass_kg
             case "surface_area", "area":
                 guard let pn = identName(args.first?.value), let d = diagMap[pn] else { return nil }
                 return d.surface_area_m2

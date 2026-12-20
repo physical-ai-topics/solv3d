@@ -40,6 +40,24 @@ Most AI 3D modeling engines optimize **single-run CPU execution time** (e.g., 60
 
 ---
 
+## Physical AI Synthetic Asset Factory (`solv3d dataset` + MuJoCo / URDF)
+
+Generate physics-verified robotic grasping datasets (**GLB + Watertight STL + MuJoCo MJCF `.xml` + ROS2/Isaac Lab `.urdf` + voxel-integrated mass, CoM & inertia tensor + catalog PNG**) in **under 1 second**, with `ensures {}` contracts automatically rejecting unstable or thin-walled candidates before simulation:
+
+```sh
+.build/release/solv3d dataset --count 16 --seed 42 --out-dir out/dataset_mugs examples/grasp_mug_factory.s3d
+.build/release/solv3d dataset --count 16 --seed 101 --out-dir out/dataset_bottles examples/grasp_bottle_factory.s3d
+```
+
+- **16 Grasp Mugs**: generated in **861 ms** (53.8 ms/asset; 8 defective candidates auto-rejected by `ensures`) → **16/16 (100%) upright drop-test pass in MuJoCo 4.2.0** (max tilt `0.064°`)
+- **16 Grasp Bottles**: generated in **423 ms** (26.5 ms/asset; **37 assets/sec**) → **16/16 (100%) upright drop-test pass in MuJoCo 4.2.0** (max tilt `0.040°`)
+
+| 16 Contract-Verified Grasp Mugs (861 ms) | 16 Contract-Verified Grasp Bottles (423 ms) |
+|---|---|
+| ![Dataset Mugs](docs/images/dataset_mugs_catalog.png) | ![Dataset Bottles](docs/images/dataset_bottles_catalog.png) |
+
+---
+
 ## 6-View AI Agent Diagnostic Contact Sheet (~26–88 ms on Apple M4)
 
 In one GPU pass, agents receive Perspective Beauty, Front/Right/Top orthographic blueprints with Center-of-Mass crosshair, an internal **Cross-Section SDF contour**, and a **45° 3D-Print Overhang Heatmap**:

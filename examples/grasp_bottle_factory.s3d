@@ -1,0 +1,29 @@
+// Physical AI Synthetic Grasp Dataset Template #2: Parametric Industrial Bottles
+// Generates diverse bottles for VLA grasping, pouring, and bin-picking simulation (MuJoCo / Isaac Lab).
+
+param body_r = 34mm in [24mm, 44mm]
+param body_h = 115mm in [75mm, 155mm]
+param neck_r = 15mm in [11mm, 21mm]
+param neck_h = 34mm in [20mm, 50mm]
+param cap_h  = 16mm in [12mm, 24mm]
+
+_base = cyl(r=body_r, h=body_h, round=5mm) | z0(0)
+_shoulder = cone(r0=body_r - 2mm, r1=neck_r, h=28mm) | z0(body_h - 6mm)
+_neck = cyl(r=neck_r, h=neck_h, round=1.5mm) | z0(body_h + 18mm)
+_cap  = cyl(r=neck_r + 2.5mm, h=cap_h, round=2mm) | z0(body_h + 18mm + neck_h - 4mm)
+
+bottle = _base
+       | smooth_add(_shoulder, k=7mm)
+       | smooth_add(_neck, k=4mm)
+       | smooth_add(_cap, k=1.5mm)
+       | mat("anodized_blue", color=(0.18, 0.56, 0.86), metallic=0.1, roughness=0.25)
+
+ensures {
+  watertight(bottle)
+  stands_upright(bottle)
+  components(bottle) == 1
+  support_margin(bottle) >= 18mm
+  overhang(bottle) <= 0.25
+}
+
+studio("cool")

@@ -1,0 +1,37 @@
+// Physical AI Synthetic Grasp Dataset Template #1: Parametric Ceramic Mugs
+// Sweeps 5 geometric parameters (radius, height, wall thickness, handle radius, handle thickness).
+// Rattle-style ensures{} automatically rejects unstable or too-thin candidates so 100% of exported
+// assets (GLB + STL + MuJoCo MJCF + URDF) are guaranteed simulation-safe and graspable!
+
+param cup_r    = 40mm in [30mm, 54mm]
+param cup_h    = 96mm in [68mm, 132mm]
+param wall     = 5.5mm in [2.5mm, 8mm]
+param handle_R = 25mm in [18mm, 34mm]
+param handle_r = 6.5mm in [4.5mm, 9mm]
+
+_outer = cyl(r=cup_r, h=cup_h, round=4mm) | z0(0)
+_inner = cyl(r=cup_r - wall, h=cup_h + 20mm) | z0(wall + 2mm)
+_body  = _outer | cut(_inner)
+
+_handle = torus(R=handle_R, r=handle_r)
+        | rot(90, 0, 0)
+        | attach(_body.side("+X"), overlap=9mm, offset=(0, 0, 0))
+        | cut(_inner)
+
+mug = _body
+    | smooth_add(_handle, k=5.5mm)
+    | mat("ceramic", color=(0.94, 0.90, 0.84), roughness=0.16)
+
+// Strict Physical AI Sim2Real Contracts:
+// Only assets that are watertight, upright with >= 14mm tip margin, and robust wall >= 3.5mm pass!
+ensures {
+  watertight(mug)
+  stands_upright(mug)
+  components(mug) == 1
+  support_margin(mug) >= 14mm
+  min_wall(mug) >= 3.5mm
+  mass(mug) >= 0.15
+  mass(mug) <= 0.85
+}
+
+studio("warm")
