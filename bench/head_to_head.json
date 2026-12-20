@@ -1,0 +1,32 @@
+{
+  "machine": "Apple M4 (macOS 26.2 ARM64)",
+  "model": "L-Bracket with 25mm pipe hole + 4 M6 holes",
+  "runs": 3,
+  "solv3d": {
+    "binary_mb": 0.81,
+    "script_tokens": 409,
+    "e2e_build_glb_ms": 93.6,
+    "e2e_render_1280x720_ms": 391.6,
+    "e2e_6view_sheet_ms": 108.8,
+    "has_constraints": true,
+    "has_contracts": true,
+    "has_6view_sheet": true
+  },
+  "python_manifold": {
+    "script_tokens": 515,
+    "e2e_build_glb_ms": 82.9,
+    "e2e_render_1280x720_ms": null,
+    "has_constraints": false,
+    "has_contracts": false,
+    "has_6view_sheet": false
+  },
+  "blender": {
+    "version": "Blender 5.3.1",
+    "script_tokens": 1185,
+    "e2e_build_glb_ms": 710.5,
+    "e2e_render_1280x720_ms": 2058.5,
+    "has_constraints": false,
+    "has_contracts": false,
+    "has_6view_sheet": false
+  }
+}

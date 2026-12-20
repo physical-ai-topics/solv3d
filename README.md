@@ -6,6 +6,12 @@
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
+### Same-Machine Head-to-Head on Apple M4 (`solv3d` vs Blender 5.3.1 vs Python `manifold3d`)
+
+![Same-Machine Head-to-Head Benchmark](docs/images/head_to_head_chart.png)
+
+> Run `python3 bench/head_to_head.py` to reproduce on your own Mac.
+
 | Robot 2-Finger Gripper | LiDAR + Stereo Sensor Mount | 3D-Printable L-Bracket | Ceramic Mug (Auto-Solved) |
 |---|---|---|---|
 | ![Gripper](docs/media/robot_gripper_orbit.gif) | ![Sensor Mount](docs/media/sensor_mount_orbit.gif) | ![Bracket](docs/media/bracket_orbit.gif) | ![Mug](docs/media/mug_orbit.gif) |

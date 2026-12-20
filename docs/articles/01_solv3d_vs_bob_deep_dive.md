@@ -131,6 +131,23 @@ SDF 3D グリッド評価を Metal GPU のコンピュートシェーダーで�
 
 ## 5. 実測ベンチマーク（Apple M4 / macOS 26.2 / Native ARM64 + Metal）
 
+### 5-1. 同一マシン（Apple M4）直接対決：`solv3d` vs Blender 5.3.1 vs Python `manifold3d`
+
+まったく同じ **L字パイプブラケット（25mmパイプ穴＋4点M6ボルト穴）** を用い、プロセス起動（Cold Start）からディスク書き出し完了までの End-to-End 時間を Apple M4 上で各 3 回計測した中央値です（再現スクリプト：`bench/head_to_head.py`）。
+
+![Same-Machine Head-to-Head Benchmark on Apple M4](../images/head_to_head_chart.png)
+
+| エンジン（同マシン Apple M4 実測） | 起動→GLB出力 | 起動→1280×720描画 | 6面診断シート | スクリプト量<br>(語+記号) | 拘束 / `ensures` 契約 | 備考 |
+|---|---:|---:|---:|---:|:---:|---|
+| **`solv3d` (834 KB・Metalネイティブ)** | **93.6 ms** | **391.6 ms** *(4xMSAA)* | **108.8 ms** | **409** | **両方あり** | 物理診断・滑らかリブフィレット・契約ゲート込み |
+| **Python (`manifold3d 4.0` + `trimesh`)** | 82.9 ms | なし | なし | 515 | なし | 内蔵レンダラなし・角丸フィレットなし・契約なし |
+| **Blender 5.3.1 (ARM64 ネイティブ)** | 710.5 ms *(7.6倍遅)* | 2,058.5 ms *(5.3倍遅)* | なし | 1,185 *(2.9倍)* | なし | Cycles 16spp・単一視点のみ・角丸フィレットなし |
+| *(参考)* Bob 0.1.7 (Rattle) | *(Macネイティブ不可)* | *(CPU数秒〜数分)* | なし | — | 警告のみ | x86-64 Linux 専用（macOSではDocker+QEMU必須） |
+
+> **ポイント**：`solv3d` は **物理診断＋`ensures`契約検証＋滑らかフィレットを全部込み** で Python `manifold3d` とほぼ同等の 93.6ms、Blender 5.3.1 比で **モデリング 7.6 倍速・レンダリング 5.3 倍速（6面診断シート比較では 18.9 倍速）** を同マシン実測で叩き出しました。
+
+### 5-2. 全5モデル・工程別ベンチマーク（Apple M4）
+
 全 5 モデルについて、リリースビルド（**834 KB**）で各 3 回計測した中央値です。
 
 ![solv3d Benchmarks on Apple M4](../images/benchmark_chart.png)
