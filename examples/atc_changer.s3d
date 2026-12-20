@@ -1,0 +1,105 @@
+// Industrial ATC (Automatic Tool Changer) Barrel-Cam Indexing Mechanism
+// Driven by a single normalized cam phase `phase` in [0, 1]:
+//   0.00 -> 0.22 : Axial stroke out (+44mm) — unclamps & extracts both CNC tools
+//   0.22 -> 0.66 : 180-deg smooth S-curve index — swaps Spindle Tool <-> Magazine Tool
+//   0.66 -> 0.88 : Axial stroke back (0mm)  — seats swapped tools into sockets
+//   0.88 -> 1.00 : Dwell & lock
+//
+// Run full GPU motion + per-frame collision verification:
+//   solv3d animate --param phase=0:1 --frames 72 --fps 30 --verify --out docs/media/atc_changer_motion.mp4 examples/atc_changer.s3d
+
+param phase = 0.0 in [0.0, 1.0]
+
+// Industrial S-curve cam displacement laws
+cam_deg   = phase * 360.0
+stroke_out = smoothstep(0.02, 0.22, phase)
+stroke_in  = smoothstep(0.68, 0.88, phase)
+stroke_x   = (stroke_out - stroke_in) * 46mm
+arm_rot_x  = smoothstep(0.24, 0.66, phase) * 180.0
+
+// 1. Rigid Cast-Iron Baseplate + Twin-Pillar Gantry Frame
+_base = box(180mm, 146mm, 14mm, round=2.5mm) | z0(0) | at(-12mm, 0, 0)
+_pillar_l = box(22mm, 18mm, 118mm, round=2.5mm) | z0(12mm) | at(0, -60mm, 0)
+_pillar_r = box(22mm, 18mm, 118mm, round=2.5mm) | z0(12mm) | at(0,  60mm, 0)
+_top_bar  = box(22mm, 138mm, 18mm, round=2.5mm) | z0(116mm) | at(0, 0, 0)
+_rear_brg = box(20mm, 78mm, 92mm, round=3mm) | z0(12mm) | at(-82mm, 0, 0)
+            | cut(cyl(r=20mm, h=30mm) | rot(0, 90, 0) | at(-82mm, 0, 68mm))
+_sock_top = cyl(r=16mm, h=14mm, round=1.5mm) | rot(0, 90, 0) | at(18mm, 0, 108mm)
+            | cut(cyl(r=11mm, h=24mm) | rot(0, 90, 0) | at(18mm, 0, 108mm))
+_sock_bot = cyl(r=16mm, h=14mm, round=1.5mm) | rot(0, 90, 0) | at(18mm, 0, 28mm)
+            | cut(cyl(r=11mm, h=24mm) | rot(0, 90, 0) | at(18mm, 0, 28mm))
+
+frame = _base
+      | add(_pillar_l) | add(_pillar_r) | add(_top_bar)
+      | add(_rear_brg) | add(_sock_top) | add(_sock_bot)
+      | mat("dark_metal", color=(0.13, 0.15, 0.19), metallic=0.75, roughness=0.42)
+
+// 2. Rear Servo Input Shaft + Slotted Index Coupling Disc
+_shaft_core = cyl(r=11mm, h=52mm, round=1.5mm) | rot(0, 90, 0) | at(-96mm, 0, 68mm)
+_disc = cyl(r=29mm, h=11mm, round=1.5mm) | rot(0, 90, 0) | at(-62mm, 0, 68mm)
+_disc_notches = box(18mm, 8mm, 14mm, round=1mm) | at(-62mm, 24mm, 68mm)
+_disc_notches2 = box(18mm, 8mm, 14mm, round=1mm) | at(-62mm, -24mm, 68mm)
+input_shaft = (_shaft_core | add(_disc) | cut(_disc_notches) | cut(_disc_notches2))
+            | at(0, 0, -68mm) | rot(cam_deg, 0, 0) | at(0, 0, 68mm)
+            | mat("steel", color=(0.82, 0.85, 0.90), metallic=0.92, roughness=0.22)
+
+// 3. Red Anodized Helical Barrel Cam Drum (continuous 360-deg rotation)
+_drum = cyl(r=38mm, h=64mm, round=3mm) | rot(0, 90, 0) | at(-22mm, 0, 68mm)
+// Helical / angled cam track groove carved cleanly around the barrel
+_groove_a = torus(R=39mm, r=4.8mm) | rot(0, 70, 0) | at(-22mm, 0, 68mm)
+_groove_b = torus(R=39mm, r=3.2mm) | rot(0, 110, 0) | at(-22mm, 0, 68mm)
+// Indexing ribs on cam face so rotation is unmistakably crisp
+_rib1 = box(6mm, 64mm, 5mm, round=1mm) | at(-54mm, 0, 68mm)
+_rib2 = box(6mm, 5mm, 64mm, round=1mm) | at(-54mm, 0, 68mm)
+cam_drum = (_drum | cut(_groove_a) | cut(_groove_b) | add(_rib1) | add(_rib2))
+         | at(0, 0, -68mm) | rot(cam_deg, 0, 0) | at(0, 0, 68mm)
+         | mat("anodized_red", color=(0.86, 0.16, 0.18), metallic=0.68, roughness=0.28)
+
+// 4. Sliding Output Spline Shaft + Twin-Claw ATC Tool-Changer Arm
+// Built centered around origin, then rotated by arm_rot_x and translated by stroke_x!
+_spline = cyl(r=12mm, h=46mm, round=1.5mm) | rot(0, 90, 0) | at(18mm, 0, 0)
+_hub    = cyl(r=22mm, h=18mm, round=2.5mm) | rot(0, 90, 0) | at(42mm, 0, 0)
+_beam   = box(16mm, 24mm, 86mm, round=3mm) | at(42mm, 0, 0)
+// Top & bottom C-claws gripping the tool collars
+_claw_t = cyl(r=16mm, h=16mm, round=2mm) | rot(0, 90, 0) | at(42mm, 0,  40mm)
+          | cut(cyl(r=9.5mm, h=22mm) | rot(0, 90, 0) | at(42mm, 0,  40mm))
+          | cut(box(22mm, 14mm, 16mm) | at(42mm, 12mm, 40mm))
+_claw_b = cyl(r=16mm, h=16mm, round=2mm) | rot(0, 90, 0) | at(42mm, 0, -40mm)
+          | cut(cyl(r=9.5mm, h=22mm) | rot(0, 90, 0) | at(42mm, 0, -40mm))
+          | cut(box(22mm, 14mm, 16mm) | at(42mm, -12mm, -40mm))
+
+atc_arm = (_spline | add(_hub) | add(_beam) | add(_claw_t) | add(_claw_b))
+        | rot(arm_rot_x, 0, 0)
+        | at(stroke_x, 0, 68mm)
+        | mat("anodized_red", color=(0.92, 0.22, 0.16), metallic=0.62, roughness=0.26)
+
+// 5. Two Distinct CNC BT40 Tool Holders Swapped by the ATC Arm
+// Tool A (Cyan collar + Titanium endmill) — starts Top (+40mm), swaps to Bottom (-40mm)
+_ta_shank = cyl(r=8.5mm, h=38mm, round=1.2mm) | rot(0, 90, 0) | at(32mm, 0, 40mm)
+_ta_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(52mm, 0, 40mm)
+_ta_tip   = cyl(r=5.5mm, h=24mm, round=1mm) | rot(0, 90, 0) | at(66mm, 0, 40mm)
+tool_a = (_ta_shank | add(_ta_ring) | add(_ta_tip))
+       | rot(arm_rot_x, 0, 0)
+       | at(stroke_x, 0, 68mm)
+       | mat("anodized_cyan", color=(0.08, 0.86, 0.96), metallic=0.80, roughness=0.22)
+
+// Tool B (Amber/Gold collar + Carbide drill) — starts Bottom (-40mm), swaps to Top (+40mm)
+_tb_shank = cyl(r=8.5mm, h=38mm, round=1.2mm) | rot(0, 90, 0) | at(32mm, 0, -40mm)
+_tb_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(52mm, 0, -40mm)
+_tb_tip   = cone(r0=6.5mm, r1=1.5mm, h=24mm) | rot(0, 90, 0) | at(66mm, 0, -40mm)
+tool_b = (_tb_shank | add(_tb_ring) | add(_tb_tip))
+       | rot(arm_rot_x, 0, 0)
+       | at(stroke_x, 0, 68mm)
+       | mat("anodized_gold", color=(0.98, 0.68, 0.12), metallic=0.86, roughness=0.22)
+
+// Motion-Safety Contracts verified at EVERY frame by `solv3d animate --verify`
+ensures {
+  watertight(frame)
+  watertight(cam_drum)
+  watertight(atc_arm)
+  no_intersection(atc_arm, frame)
+  no_intersection(cam_drum, frame)
+}
+
+studio("dark")
+camera((220mm, -235mm, 165mm), look=(12mm, 0, 66mm), fov=36)

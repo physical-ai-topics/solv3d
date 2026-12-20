@@ -2,11 +2,11 @@
 
 **GPU-native, Constraint-First 3D Modeling Engine with Auto-Optimization (`solve`) and Rattle-Style Contracts (`ensures`) for AI Agents.**
 
-> One **926 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
+> One **941 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
 >
-> **Global Launch Reel (Typewriter Build + 1.0x 4-Way Split-Screen Race + MuJoCo Drop Test)**: [`docs/media/solv3d_global_launch.mp4`](docs/media/solv3d_global_launch.mp4)
+> **Global Launch Reel (Typewriter Build + 1.0x 4-Way Split-Screen Race + ATC Cam + MuJoCo Articulated Pick & Place)**: [`docs/media/solv3d_global_launch.mp4`](docs/media/solv3d_global_launch.mp4)
 >
-> **Editorial Presentation Reel (JP / PHYSICAL AI TOPICS Style)**: [`docs/media/solv3d_editorial_reel.mp4`](docs/media/solv3d_editorial_reel.mp4) · **6-Slide Deck**: [`docs/slides/`](docs/slides/) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4)
+> **ATC Barrel-Cam Tool Changer (`solv3d animate --verify` · 72/72 frames collision-free)**: [`docs/media/atc_changer_motion.mp4`](docs/media/atc_changer_motion.mp4) · **Articulated MuJoCo 4.2 Gripper Pick & Place (`6.33 N` grip · `0.02°` tilt)**: [`docs/media/mujoco_gripper_grasp.mp4`](docs/media/mujoco_gripper_grasp.mp4) · **JP Editorial Reel & 6-Slide Deck**: [`docs/media/solv3d_editorial_reel.mp4`](docs/media/solv3d_editorial_reel.mp4) · [`docs/slides/`](docs/slides/)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
@@ -38,7 +38,7 @@ Most AI 3D modeling engines optimize **single-run CPU execution time** (e.g., 60
 
 | Dimension | Blender (`bpy`) | Bob (Rattle) | **`solv3d`** |
 |---|---|---|---|
-| **Binary / Runtime** | 616 MB + Python | 1.08 MB (Linux x86-64; Mac needs Docker + QEMU) | **926 KB native Apple Silicon ARM64 + Metal** |
+| **Binary / Runtime** | 616 MB + Python | 1.08 MB (Linux x86-64; Mac needs Docker + QEMU) | **941 KB native Apple Silicon ARM64 + Metal** |
 | **Placement Paradigm** | Manual coordinates | Manual coordinates + near-miss warning loop | **Constraint-First** (`rest_on`, `center_on`, `attach`, `align`) |
 | **Parameter Tuning** | Manual / LLM guessing | Manual / LLM guessing | **Built-in `solve(...)` optimizer** |
 | **Correctness Gate** | Manual scripts | Advisory geometric lint | **Rattle-style `ensures { ... }` contracts** (watertight, stability, clearance, wall thickness, overhang) |

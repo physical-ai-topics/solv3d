@@ -194,11 +194,12 @@ def main():
     b_cycles = fit_cover(Image.open(fdir / "fair_blender_cycles_cpu.png").convert("RGB"), Q_W, Q_H)
     scale_1024 = fit_cover(Image.open(fdir / "scale_s3d_1024.png").convert("RGB"), 260, 160)
 
-    # Live orbit & MuJoCo clips (ZERO megacity!)
+    # Live orbit, ATC motion & MuJoCo articulated grasp clips (ZERO megacity!)
     v_turbine_q = load_video_frames(ROOT / "docs/media/jet_turbine_orbit.mp4", Q_W, Q_H, max_frames=90)
     v_factory = load_video_frames(ROOT / "docs/media/gigafactory_orbit.mp4", 756, 384, max_frames=90)
     v_sensor = load_video_frames(ROOT / "docs/media/sensor_mount_orbit.mp4", 756, 384, max_frames=90)
-    v_mujoco = load_video_frames(ROOT / "docs/media/mujoco_drop_demo.mp4", 1220, 686, max_frames=180)
+    v_atc = load_video_frames(ROOT / "docs/media/atc_changer_motion.mp4", 904, 620, max_frames=120)
+    v_grasp = load_video_frames(ROOT / "docs/media/mujoco_gripper_grasp.mp4", 904, 620, max_frames=180)
 
     bench = json.loads((ROOT / "bench/fair_and_scaling.json").read_text())
 
@@ -663,49 +664,55 @@ def main():
     s3_end = make_scaling_frame(156)
 
     # =========================================================================
-    # SCENE 4 (27.0s - 31.5s, 135 frames): LIVE MUJOCO 4.2.0 DROP TEST
+    # SCENE 4 (27.0s - 32.5s, 165 frames): SIDE-BY-SIDE MOVING MECHANISMS + MUJOCO PICK & PLACE
     # =========================================================================
-    def make_mujoco_frame(f):
+    def make_motion_physics_frame(f):
         im = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(im)
-        draw_top_header(d, "SIM2REAL PROOF", "Real MuJoCo 4.2.0 Physics Drop Test: 16 / 16 (100%) Upright Landing", "0.051° MAX TILT", GREEN)
+        draw_top_header(
+            d,
+            "LIVE MECHANICS",
+            "Not Just Static Meshes: Moving Cam Mechanisms + Real Articulated MuJoCo Grasp",
+            "72/72 FRAMES + 6.33 N GRIP",
+            GREEN,
+        )
 
-        mx, my = 48, 118
-        mfr = v_mujoco[min(len(v_mujoco) - 1, int(f * len(v_mujoco) / 135))]
-        im.paste(mfr, (mx, my))
-        d.rectangle([mx, my, mx + 1220, my + 686], outline=GREEN, width=3)
-        draw_pill(d, mx + 20, my + 20, "LIVE MUJOCO 4.2.0 RIGID-BODY SIMULATION", (8, 16, 30), GREEN, f_mono(15, bold=True))
+        # Left panel: ATC Barrel-Cam Tool Changer (solv3d animate --verify)
+        lx, ly = 48, 112
+        # Play 2 full cycles smoothly over 165 frames
+        atc_idx = int((f / 165.0) * len(v_atc) * 2.0) % len(v_atc)
+        im.paste(v_atc[atc_idx], (lx, ly + 44))
+        draw_quad_header(d, lx, ly, 904, "1. ATC Barrel-Cam Tool Changer (solv3d animate)", "✓ 72/72 COLLISION-FREE", CYAN, BG)
+        draw_pill(d, lx + 16, ly + 60, "EXTEND -> 180° TOOL SWAP -> RETRACT  ·  METAL GPU", (8, 16, 30), CYAN, f_mono(14, bold=True))
+        d.rectangle([lx, ly, lx + 904, ly + 664], outline=CYAN, width=3)
 
-        # Bottom caption bar under MuJoCo video
-        d.rounded_rectangle([mx, my + 706, mx + 1220, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
-        d.text((mx + 26, my + 728), "$ solv3d dataset --count 16 --out-dir out/mugs grasp_mug_factory.s3d", fill=CYAN, font=f_mono(17, bold=True))
-        d.text((mx + 26, my + 766), "Exports watertight STL + GLB + exact voxel-integrated mass/CoM/inertia -> MuJoCo MJCF & ROS2/Isaac Lab URDF.", fill=TEXT, font=f_sans(20))
-        d.text((mx + 26, my + 802), "Rattle-style ensures{} contracts automatically reject unstable or thin-walled candidates BEFORE simulation.", fill=MUTED, font=f_sans(19))
-        d.text((mx + 26, my + 840), "Zero exploded meshes. Zero tipped-over grasping assets. Ready for RL training at 37 assets/sec.", fill=GREEN, font=f_sans(19, bold=True))
+        # Left bottom spec box
+        d.rounded_rectangle([lx, ly + 682, lx + 904, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
+        d.text((lx + 22, ly + 700), "$ solv3d animate --param phase=0:1 --verify atc_changer.s3d", fill=CYAN, font=f_mono(16, bold=True))
+        d.text((lx + 22, ly + 736), "Real S-curve cam law driving coupled axial stroke + 180° tool swap.", fill=TEXT, font=f_sans(20, bold=True))
+        d.text((lx + 22, ly + 770), "ensures { no_intersection(atc_arm, frame) } checked at EVERY frame.", fill=MUTED, font=f_sans(19))
+        d.text((lx + 22, ly + 804), "Result: 72 / 72 frames verified collision-free (27.9 ms/frame).", fill=GREEN, font=f_mono(17, bold=True))
 
-        # Right telemetry panel
-        tx, tw = 1296, 576
-        d.rounded_rectangle([tx, my, tx + tw, 1028], radius=14, fill=PANEL, outline=BORDER, width=2)
-        d.text((tx + 32, my + 28), "VERIFIED MUJOCO 4.2 METRICS", fill=CYAN, font=f_mono(16, bold=True))
-        cards = [
-            ("16 / 16", "100% Upright Drop Pass", "Zero tip-overs or mesh explosions", GREEN),
-            ("0.051°", "Max Post-Drop Tilt", "Voxel-integrated exact CoM & inertia", CYAN),
-            ("1.28 s", "32 Full Sim Assets", "16 mugs (861ms) + 16 bottles (423ms)", TEXT),
-            ("8 Rejected", "Auto-Filtered Pre-Sim", "Blocked by ensures{ min_wall, upright }", AMBER),
-        ]
-        cy = my + 84
-        for val, t1, t2, col in cards:
-            d.rounded_rectangle([tx + 28, cy, tx + tw - 28, cy + 182], radius=10, fill=PANEL2, outline=BORDER_HI, width=1)
-            d.text((tx + 50, cy + 18), val, fill=col, font=f_black(50))
-            d.text((tx + 50, cy + 90), t1, fill=TEXT, font=f_sans(22, bold=True))
-            d.text((tx + 50, cy + 124), t2, fill=MUTED, font=f_sans(17))
-            cy += 204
+        # Right panel: Real MuJoCo 4.2.0 Articulated Robot Gripper Pick & Place
+        rx, ry = 968, 112
+        gr_idx = min(len(v_grasp) - 1, int(f * len(v_grasp) / 165.0))
+        im.paste(v_grasp[gr_idx], (rx, ry + 44))
+        draw_quad_header(d, rx, ry, 904, "2. Scene-1 Gripper -> Real MuJoCo 4.2 Pick & Place", "✓ 6.33 N GRIP · 0.02° TILT", GREEN, BG)
+        draw_pill(d, rx + 16, ry + 60, "LIVE MUJOCO 4.2 RIGID-BODY CONTACT (9.81 m/s²)", (8, 16, 30), GREEN, f_mono(14, bold=True))
+        d.rectangle([rx, ry, rx + 904, ry + 664], outline=GREEN, width=3)
+
+        # Right bottom spec box
+        d.rounded_rectangle([rx, ry + 682, rx + 904, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
+        d.text((rx + 22, ry + 700), "Exact Scene-1 Gripper STL -> Articulated MJCF (4 Actuators)", fill=GREEN, font=f_mono(16, bold=True))
+        d.text((rx + 22, ry + 736), "Descends -> Clamps (6.33 N friction) -> Lifts 88.6mm -> Places upright.", fill=TEXT, font=f_sans(20, bold=True))
+        d.text((rx + 22, ry + 770), "Free 6-DOF workpiece under gravity — zero kinematic cheating.", fill=MUTED, font=f_sans(19))
+        d.text((rx + 22, ry + 804), "Carry: 140.0 mm  |  Final pedestal tilt: 0.02° (PASS)", fill=CYAN, font=f_mono(17, bold=True))
         return im
 
-    crossfade(s3_end, make_mujoco_frame(0), 8)
-    for f in range(135):
-        write_frame(make_mujoco_frame(f))
-    s4_end = make_mujoco_frame(134)
+    crossfade(s3_end, make_motion_physics_frame(0), 8)
+    for f in range(165):
+        write_frame(make_motion_physics_frame(f))
+    s4_end = make_motion_physics_frame(164)
 
     # =========================================================================
     # SCENE 5 (31.5s - 34.3s, 84 frames): PUNCHY DARK GLOBAL OUTRO CTA
@@ -737,9 +744,9 @@ def main():
 
     # 4 feature pills centered
     pills = [
-        ("926 KB Single Binary", (16, 36, 62), CYAN),
+        ("941 KB Single Binary", (16, 36, 62), CYAN),
         ("101× Faster at 1,024 Parts", (14, 48, 42), GREEN),
-        ("Built-in MCP + solve() + ensures{}", (26, 32, 62), PURPLE),
+        ("animate --verify + solve() + ensures{}", (26, 32, 62), PURPLE),
         ("GLB · STL · URDF · MuJoCo MJCF", (46, 34, 18), AMBER),
     ]
     pf = f_mono(19, bold=True)

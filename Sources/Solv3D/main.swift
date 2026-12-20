@@ -432,6 +432,131 @@ func runMain() throws {
         let achievedFps = DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
         print("{\"ok\":true,\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gif\":\"\(outGIF ?? "")\",\"gpu\":\"\(metal.gpuName)\"}")
 
+    case "animate":
+        var outMP4 = "animate.mp4"
+        var outReport: String? = nil
+        var paramName = "phase"
+        var paramLo = 0.0
+        var paramHi = 1.0
+        var frames = 72
+        var fps = 30
+        var width = 960, height = 720, spp = 2
+        var verify = false
+        var filePath: String? = nil
+
+        var i = 1
+        while i < args.count {
+            let a = args[i]
+            switch a {
+            case "--out", "-o":
+                i += 1; guard i < args.count else { throw CLIError("missing --out") }
+                outMP4 = args[i]
+            case "--report":
+                i += 1; guard i < args.count else { throw CLIError("missing --report") }
+                outReport = args[i]
+            case "--param", "-p":
+                i += 1; guard i < args.count else { throw CLIError("missing --param name=lo:hi") }
+                let parts = args[i].split(separator: "=", maxSplits: 1)
+                guard parts.count == 2 else { throw CLIError("--param expects name=lo:hi") }
+                paramName = String(parts[0])
+                let rng = parts[1].split(separator: ":", maxSplits: 1)
+                guard rng.count == 2, let lo = Double(rng[0]), let hi = Double(rng[1]) else {
+                    throw CLIError("--param range expects lo:hi numbers")
+                }
+                paramLo = lo; paramHi = hi
+            case "--frames":
+                i += 1; guard i < args.count else { throw CLIError("missing --frames") }
+                frames = max(4, min(360, Int(args[i]) ?? 72))
+            case "--fps":
+                i += 1; guard i < args.count else { throw CLIError("missing --fps") }
+                fps = max(6, min(60, Int(args[i]) ?? 30))
+            case "--size":
+                i += 1; guard i < args.count else { throw CLIError("missing --size") }
+                (width, height) = parseSize(args[i])
+                width -= width % 2; height -= height % 2
+            case "--spp":
+                i += 1; guard i < args.count else { throw CLIError("missing --spp") }
+                spp = max(1, Int(args[i]) ?? 2)
+            case "--verify":
+                verify = true
+            default:
+                if !a.hasPrefix("-") { filePath = a }
+            }
+            i += 1
+        }
+        guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let src = try loadSource(srcPath)
+        let prog = try DSLParser.parse(src)
+        let evaluator = SceneEvaluator()
+        let metal = try MetalEngine()
+
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: outMP4).deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        let ffmpeg = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/ffmpeg")
+            ? "/opt/homebrew/bin/ffmpeg" : "/usr/local/bin/ffmpeg"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: ffmpeg)
+        proc.arguments = [
+            "-y", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgba",
+            "-s", "\(width)x\(height)", "-r", "\(fps)",
+            "-i", "pipe:0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+            outMP4
+        ]
+        let stdinPipe = Pipe()
+        proc.standardInput = stdinPipe
+        try proc.run()
+
+        var gpuRenderMs = 0.0
+        var verifyMs = 0.0
+        var passedFrames = 0
+        var failedFrames = 0
+        var minClearanceMm = 9999.0
+        var frameLogs: [String] = []
+
+        for f in 0..<frames {
+            let u = Double(f) / Double(frames)
+            let pVal = paramLo + (paramHi - paramLo) * u
+            let scene = try evaluator.evaluate(program: prog, paramOverrides: [paramName: pVal])
+            guard scene.combinedNode != nil else { throw CLIError("frame \(f) has no visible parts") }
+
+            if verify {
+                let tv0 = CFAbsoluteTimeGetCurrent()
+                let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 20, solveReport: nil, startTime: tv0)
+                verifyMs += (CFAbsoluteTimeGetCurrent() - tv0) * 1000.0
+                if diag.all_contracts_passed { passedFrames += 1 } else { failedFrames += 1 }
+                for c in diag.contracts {
+                    if c.clause.contains("no_intersection"), let act = c.actual {
+                        minClearanceMm = min(minClearanceMm, act)
+                    }
+                }
+                let okStr = diag.all_contracts_passed ? "true" : "false"
+                frameLogs.append("{\"frame\":\(f),\"\(paramName)\":\(DiagnosticsEngine.roundTo(pVal, 4)),\"passed\":\(okStr)}")
+            }
+
+            let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
+            gpuRenderMs += ms
+            stdinPipe.fileHandleForWriting.write(Data(pix))
+        }
+        stdinPipe.fileHandleForWriting.closeFile()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
+
+        let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let achievedFps = DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
+        let minClrJson = minClearanceMm < 9000.0 ? "\(DiagnosticsEngine.roundTo(minClearanceMm, 2))" : "null"
+        let summary = "{\"ok\":true,\"param\":\"\(paramName)\",\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"verified\":\(verify ? "true" : "false"),\"passed_frames\":\(passedFrames),\"failed_frames\":\(failedFrames),\"all_frames_passed\":\(failedFrames == 0 ? "true" : "false"),\"min_clearance_mm\":\(minClrJson),\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"verify_ms\":\(DiagnosticsEngine.roundTo(verifyMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gpu\":\"\(metal.gpuName)\"}"
+        if let outReport {
+            let repJSON = "{\"summary\":\(summary),\"frames\":[\(frameLogs.joined(separator: ","))]}\n"
+            try repJSON.write(toFile: outReport, atomically: true, encoding: .utf8)
+        }
+        print(summary)
+
     case "dataset":
         var outDir = "out/dataset"
         var count = 16

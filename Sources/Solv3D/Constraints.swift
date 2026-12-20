@@ -323,6 +323,17 @@ public final class SceneEvaluator {
         case "abs": return .number(abs(try expectNumber(a.pos(0), loc: loc)))
         case "min": return .number(min(try expectNumber(a.pos(0), loc: loc), try expectNumber(a.pos(1), loc: loc)))
         case "max": return .number(max(try expectNumber(a.pos(0), loc: loc), try expectNumber(a.pos(1), loc: loc)))
+        case "clamp":
+            let v = try expectNumber(a.pos(0), loc: loc)
+            let lo = try expectNumber(a.pos(1), loc: loc)
+            let hi = try expectNumber(a.pos(2), loc: loc)
+            return .number(min(max(v, lo), hi))
+        case "smoothstep":
+            let e0 = try expectNumber(a.pos(0), loc: loc)
+            let e1 = try expectNumber(a.pos(1), loc: loc)
+            let x = try expectNumber(a.pos(2), loc: loc)
+            let t = min(max((x - e0) / max(1e-9, e1 - e0), 0.0), 1.0)
+            return .number(t * t * (3.0 - 2.0 * t))
 
         // 3D Primitives
         case "box":
