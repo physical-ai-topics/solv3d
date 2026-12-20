@@ -175,12 +175,8 @@ def draw_syntax_line(d, x, y, line, font):
 
 def main():
     print("Loading verified assets...")
-    # 6-DOF Robot Arm fine-grained 19-step internal-to-assembly micro-stages (industrial palette)
-    mdir = ROOT / "out/arm_micro"
-    mtim = json.loads((mdir / "timings.json").read_text())
-    micro_imgs = [fit_cover(Image.open(s["png"]).convert("RGB"), 916, 740) for s in mtim["stages"]]
-    micro_ms = [s["wall_ms"] for s in mtim["stages"]]
-    micro_labels = [s["label"] for s in mtim["stages"]]
+    # 6-DOF Robot Arm 30fps continuous Metal GPU coaxial exploded assembly + live 6-DOF kinematics
+    v_arm_asm = load_video_frames(ROOT / "docs/media/robot_arm_assembly.mp4", 916, 740, max_frames=200)
     arm_sheet = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 520, 346, bg=(10, 15, 26))
     arm_sheet_card = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 756, 384, bg=(10, 15, 26))
 
@@ -223,48 +219,104 @@ def main():
             write_frame(Image.blend(a, b, ease_out((k + 1) / (n + 1))))
 
     # =========================================================================
-    # SCENE 1 (0.0s - 9.5s, 285 frames): 6-DOF ROBOT ARM BUILT FROM INTERNAL PARTS
-    # Every internal sub-assembly (copper coils, brass harmonic gears, bearings, truss pockets)
-    # + live kinematic arm sweep snaps live on Apple Silicon Metal GPU!
+    # SCENE 1 (0.0s - 8.5s, 255 frames): CONTINUOUS 30FPS COAXIAL EXPLODED ASSEMBLY + 6-DOF MOTION
+    # Zero pop-in! Real 180-frame Metal GPU video (`solv3d animate`) synced live with .s3d code!
     # =========================================================================
-    MICRO_EVENTS = [
-        # (start_f, done_f, stage_idx, line_idx, text_to_type, mode)
-        (0,   10,  0,  4, 'base_plate = cyl(r=92mm,h=18mm) | cut(bolts | radial(8)) | mat("dark_metal")', "append"),
-        (10,  22,  1,  5, 'base_housing = base_plate | add(turret_ring | cut(cutaway_bay))', "append"),
-        (22,  34,  2,  7, 'base_stator = box(11,8,24) | at(43mm,0,38mm) | radial(18) | mat("copper")', "append_gap"),
-        (34,  46,  3,  8, 'base_gear = flex_ring | add(tooth | radial(36)) | mat("brass")', "append"),
-        (46,  58,  4,  9, 'base_bearings = sphere(r=4.2mm) | at(46mm,0,68mm) | radial(20) | mat("steel")', "append"),
-        (58,  71,  5, 11, 'shoulder = turret_cap | add(yoke_l) | add(yoke_r) | add(drum | cut(bay)) | mat("titanium")', "append_gap"),
-        (71,  84,  6, 12, 'sh_internals = (coils | radial(14) | mat("copper")) + (gear | radial(24) | mat("brass"))', "append"),
-        (84,  97,  7, 14, 'lower_link = box(44,56,210mm,round=5mm) | rot(0,shoulder_deg,0) | mat("dark_metal")', "append_gap"),
-        (97, 110,  8, 15, '           | cut(truss_pockets) | add(steel_drive_rod | mat("aluminum"))', "append"),
-        (110, 123, 9, 17, 'elbow = (harmonic_gear | radial(28) | mat("brass")) + (encoder_ring | mat("emissive"))', "append_gap"),
-        (123, 136, 10, 18, 'forearm = cyl(r=23,h=185mm) | add(ribs | array((1,1,7))) | mat("aluminum")', "append"),
-        (136, 149, 11, 20, 'wrist_body = collar | add(actuator_box) | add(rail) | mat("dark_metal")', "append_gap"),
-        (149, 162, 12, 21, '_jaw = box(9,18,52mm) | cut(slot) | at(jaw_gap/2+4.5mm, 0, 86mm)', "append"),
-        (162, 174, 13, 22, 'gripper = (_jaw | mirror("x") | mat("aluminum")) + (pads | mirror("x") | mat("rubber"))', "append"),
-        # Live 6-DOF kinematic arm articulation!
-        (174, 184, 14, 1, (-8,  80, 14), "kin"),
-        (184, 194, 15, 1, (10,  66, 12), "kin"),
-        (194, 204, 16, 1, (24,  86, 36), "kin"),
-        (204, 214, 17, 1, ( 4, 102, 42), "kin"),
-        (214, 224, 18, 1, (-22, 92, 24), "kin"),
-        # Contracts gate
-        (224, 246, 19, 24, 'ensures { watertight(base_housing); watertight(lower_link); watertight(forearm); upright }', "append_gap"),
+    ARM_CODE_LINES = [
+        "// 6-DOF Industrial Robot Arm — Internal Actuator Stack & Kinematics",
+        "param t = 0.00 in [0.0, 1.0]  // 0..0.58: exploded assembly | 0.58..1: 6-DOF FK",
+        "",
+        "// 1. Cast-Iron Base + Cutaway Harmonic Bay",
+        'base_housing = cyl(r=96mm,h=18mm) | cut(bolts | radial(8)) | add(cutaway_bay)',
+        "",
+        "// 2. Coaxial Internal Actuator Stack (glides along Z into base)",
+        'base_stator   = (coils | radial(18) | add(core_ring)) | at(0,0,ex_base*48mm) | mat("copper")',
+        'base_gear     = (flex_cup | add(tooth | radial(36)) | add(wave_cam)) | at(0,0,ex_base*98mm) | mat("brass")',
+        'base_bearings = (balls | radial(20) | add(shaft) | add(screws | radial(12))) | at(0,0,ex_base*142mm)',
+        "",
+        "// 3. Shoulder Harmonic Drum + Cutaway Copper/Brass Internals",
+        'shoulder_body = (turret_cap | add(yoke) | add(cutaway_drum)) | mat("titanium")',
+        'sh_internals  = (coils | radial(14) | mat("copper")) + (gear | radial(24) | mat("brass"))',
+        "",
+        "// 4. Machined Twin Truss + Parallel Ball-Screw Counterbalance Cylinder",
+        'lower_link    = truss_beam | cut(pockets) | add(clamps) | rot(0,shoulder_deg,0) | mat("dark_metal")',
+        'ball_screw    = (barrel | add(chrome_rod) | add(clevis) | add(conduit)) | mat("aluminum")',
+        "",
+        "// 5. Elbow Harmonic Drive + Ribbed Aerospace Forearm",
+        'elbow_drive   = (gear | radial(28) | mat("brass")) + (encoder_ring | mat("emissive"))',
+        'forearm       = cyl(r=24,h=195mm) | add(ribs | array((1,1,8))) | add(rail) | mat("aluminum")',
+        "",
+        "// 6. Exposed 3-Axis Differential Bevel-Gear Wrist + CNC Gripper",
+        'wrist_gears   = (bevel_a | add(bevel_b)) | rot(0,0,wrist_roll) | mat("brass")',
+        'gripper       = (jaw | mirror("x") | mat("aluminum")) + (pads | mirror("x") | mat("rubber"))',
+        "",
+        'ensures { watertight(base_housing); watertight(lower_link); watertight(forearm); upright }',
     ]
 
-    empty_vp = Image.new("RGB", (916, 740), (9, 14, 24))
-    ed = ImageDraw.Draw(empty_vp)
-    for gx in range(0, 916, 44):
-        ed.line([(gx, 0), (gx, 740)], fill=(18, 28, 46), width=1)
-    for gy in range(0, 740, 44):
-        ed.line([(0, gy), (916, gy)], fill=(18, 28, 46), width=1)
-    ed.text((295, 355), "SOLV3D LIVE METAL GPU STUDIO", fill=DIM, font=f_mono(17, bold=True))
+    def smooth_py(e0, e1, x):
+        u = max(0.0, min(1.0, (x - e0) / max(1e-9, e1 - e0)))
+        return u * u * (3.0 - 2.0 * u)
 
     def make_typewriter_frame(f):
         im = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(im)
-        draw_top_header(d, "LIVE METAL GPU", "Internal Stator Coils & Harmonic Gears -> Complete 6-DOF Robot Arm", "0 ms RECOMPILE", CYAN)
+
+        # Map frames 0..225 smoothly through all 180 real Metal GPU frames, hold final 30f for blueprint
+        vid_idx = min(len(v_arm_asm) - 1, int(f * len(v_arm_asm) / 225.0))
+        t_val = vid_idx / float(max(1, len(v_arm_asm) - 1))
+
+        ex_base  = 1.0 - smooth_py(0.02, 0.28, t_val)
+        ex_sh    = 1.0 - smooth_py(0.14, 0.40, t_val)
+        ex_arm   = 1.0 - smooth_py(0.24, 0.48, t_val)
+        ex_wrist = 1.0 - smooth_py(0.34, 0.58, t_val)
+        ex_pct   = int(round(max(ex_base, ex_sh, ex_arm, ex_wrist) * 100.0))
+
+        kin_u    = smooth_py(0.58, 1.00, t_val)
+        sh_deg   = -22.0 + 30.0 * math.sin(kin_u * math.pi)
+        el_deg   =  94.0 - 28.0 * math.sin(kin_u * math.pi) + 12.0 * math.sin(kin_u * 2.0 * math.pi)
+        wr_deg   =  kin_u * 180.0
+        jaw_mm   =  26.0 - 14.0 * smooth_py(0.66, 0.80, t_val) + 14.0 * smooth_py(0.86, 0.98, t_val)
+
+        is_kin = t_val >= 0.58
+        is_done = f >= 225
+
+        # Pick which code section is actively seating / actuating right now!
+        if is_done:
+            hl_lines = {27}
+            phase_lbl = "PASS  ensures { 4/4 contracts verified }  ·  6-view sheet 332 ms"
+            hud_txt = "✓ ASSEMBLY VERIFIED  ·  6-VIEW CROSS-SECTION READY"
+            accent = GREEN
+        elif not is_kin:
+            if t_val < 0.22:
+                hl_lines = {7, 8, 9}
+                phase_lbl = "Seating 18 copper stator coils + 36-tooth brass flexspline + 20 bearings..."
+                hud_txt = f"INTERNAL ACTUATOR STACK  ·  EXPLODE {ex_pct:3d}% -> 0%"
+            elif t_val < 0.36:
+                hl_lines = {12, 13}
+                phase_lbl = "Seating titanium shoulder harmonic drum + 14-coil stator & brass gear..."
+                hud_txt = f"SHOULDER HARMONIC DRIVE  ·  EXPLODE {ex_pct:3d}% -> 0%"
+            elif t_val < 0.48:
+                hl_lines = {16, 17, 20, 21}
+                phase_lbl = "Aligning twin graphite truss + parallel ball-screw piston + ribbed forearm..."
+                hud_txt = f"TRUSS + BALL-SCREW + ELBOW  ·  EXPLODE {ex_pct:3d}% -> 0%"
+            else:
+                hl_lines = {24, 25}
+                phase_lbl = "Locking 3-axis differential bevel-gear wrist + CNC parallel gripper..."
+                hud_txt = f"DIFFERENTIAL BEVEL WRIST  ·  EXPLODE {ex_pct:3d}% -> 0%"
+            accent = CYAN
+        else:
+            hl_lines = {1}
+            phase_lbl = f"LIVE 6-DOF FK: shoulder={sh_deg:+.1f}°  elbow={el_deg:.1f}°  wrist={wr_deg:.0f}°  jaw={jaw_mm:.1f}mm"
+            hud_txt = f"LIVE 6-DOF KINEMATICS  ·  SH {sh_deg:+.0f}°  EL {el_deg:.0f}°  WR {wr_deg:.0f}°"
+            accent = AMBER
+
+        draw_top_header(
+            d,
+            "LIVE METAL GPU",
+            "Coaxial Internal Assembly (Coils, Harmonic Gears, Bearings) -> Live 6-DOF Arm",
+            "30 FPS METAL GPU",
+            accent,
+        )
 
         # Left IDE panel
         lx, ly, lw, lh = 48, 114, 880, 914
@@ -273,151 +325,75 @@ def main():
         d.rectangle([lx, ly + 30, lx + lw, ly + 44], fill=(16, 24, 42))
         for idx_dot, dc in enumerate([(239, 68, 68), (245, 158, 11), (16, 185, 129)]):
             d.ellipse([lx + 18 + idx_dot * 22, ly + 15, lx + 30 + idx_dot * 22, ly + 27], fill=dc)
-        d.text((lx + 96, ly + 13), "robot_arm_6dof.s3d  —  Live Internal Assembly (solv3d serve)", fill=MUTED, font=f_mono(15, bold=True))
+        d.text((lx + 96, ly + 13), "robot_arm_6dof.s3d  —  15 Mechanical Sub-Assemblies (1 File)", fill=MUTED, font=f_mono(15, bold=True))
 
-        sh_v, el_v, gap_v = -22, 92, 24
-        lines = [
-            "// 6-DOF Industrial Robot Arm with Harmonic-Drive Internals",
-            f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm",
-            "kinematics: elbow = fk(shoulder_deg, 210mm); wrist = fk(elbow_deg, 185mm)",
-            "",
-        ]
-        active_stage = -1
-        active_line = 4
-        is_param_mode = False
-        flash_alpha = 0.0
-        cursor_pos = None
+        # Live line 1 with continuously ticking t / explode / FK angles!
+        cur_lines = list(ARM_CODE_LINES)
+        if not is_kin:
+            cur_lines[1] = f"param t = {t_val:.2f}  |  explode = {ex_pct:3d}%  |  coaxial assembly active"
+        else:
+            cur_lines[1] = f"param t = {t_val:.2f}  |  sh={sh_deg:+.1f}°  el={el_deg:.1f}°  wr={wr_deg:.0f}°  jaw={jaw_mm:.1f}mm"
 
-        for s_f, e_f, stg, lidx, txt, mode in MICRO_EVENTS:
-            if f >= e_f:
-                active_stage = stg
-                if f - e_f < 5:
-                    flash_alpha = max(flash_alpha, 1.0 - (f - e_f) / 5.0)
-                if mode == "append":
-                    lines.append(txt)
-                elif mode == "append_gap":
-                    lines.append("")
-                    lines.append(txt)
-                elif mode == "kin":
-                    sh_v, el_v, gap_v = txt
-                    lines[1] = f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm"
-                    if s_f <= f < e_f + 4:
-                        active_line = 1
-                        is_param_mode = True
-            elif f >= s_f:
-                prog = (f - s_f) / max(1, (e_f - s_f))
-                if mode == "kin":
-                    sh_v, el_v, gap_v = txt
-                    lines[1] = f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm"
-                    active_line = 1
-                    is_param_mode = True
-                    active_stage = stg
-                    flash_alpha = 0.85
-                    cursor_pos = (1, len(lines[1]))
-                else:
-                    if mode == "append_gap":
-                        lines.append("")
-                    k = max(1, int(len(txt) * prog))
-                    lines.append(txt[:k])
-                    active_line = len(lines) - 1
-                    cursor_pos = (active_line, k)
-                break
-            else:
-                break
-
-        if f >= 246:
-            active_line = len(lines) - 1
-            is_param_mode = False
-
-        code_font = f_mono(14, bold=False)
+        code_font = f_mono(13, bold=False)
         cy = ly + 54
-        for idx_ln, ln in enumerate(lines):
-            if idx_ln == active_line:
-                hl_col = (46, 36, 16) if is_param_mode else (14, 34, 54)
-                bar_col = AMBER if is_param_mode else (GREEN if active_stage == 19 else CYAN)
-                d.rectangle([lx + 4, cy - 3, lx + lw - 4, cy + 21], fill=hl_col)
-                d.rectangle([lx + 4, cy - 3, lx + 8, cy + 21], fill=bar_col)
-            d.text((lx + 14, cy), f"{idx_ln+1:2d}", fill=AMBER if (idx_ln == 1 and is_param_mode) else DIM, font=f_mono(13))
-            draw_syntax_line(d, lx + 44, cy, ln, code_font)
-            if cursor_pos and cursor_pos[0] == idx_ln and f < 248:
-                cw = d.textlength(ln[:cursor_pos[1]], font=code_font)
-                d.rectangle([lx + 45 + cw, cy + 1, lx + 54 + cw, cy + 18], fill=AMBER if is_param_mode else CYAN)
-            cy += 24
-
-        if is_param_mode:
-            draw_pill(d, lx + 654, ly + 74, "LIVE 6-DOF FK", AMBER, BG, f_mono(13, bold=True), px=10, py=4)
+        for idx_ln, ln in enumerate(cur_lines):
+            if idx_ln in hl_lines:
+                hl_bg = (46, 36, 16) if accent == AMBER else ((12, 42, 34) if accent == GREEN else (13, 33, 52))
+                d.rectangle([lx + 4, cy - 2, lx + lw - 4, cy + 20], fill=hl_bg)
+                d.rectangle([lx + 4, cy - 2, lx + 8, cy + 20], fill=accent)
+            d.text((lx + 12, cy), f"{idx_ln+1:2d}", fill=accent if idx_ln in hl_lines else DIM, font=f_mono(12))
+            draw_syntax_line(d, lx + 40, cy, ln, code_font)
+            cy += 23
 
         # Terminal output at bottom of IDE panel
         ty = ly + lh - 122
         d.line([(lx, ty), (lx + lw, ty)], fill=BORDER, width=2)
-        d.text((lx + 20, ty + 14), "$ solv3d serve --live robot_arm_6dof.s3d", fill=MUTED, font=f_mono(15, bold=True))
-        if active_stage < 0:
-            d.text((lx + 20, ty + 46), "Streaming internal actuator geometry -> Apple M4 Metal GPU...", fill=CYAN, font=f_mono(15))
-        elif active_stage < 19:
-            ms_now = micro_ms[active_stage]
-            lbl_now = micro_labels[active_stage]
-            tcol = AMBER if active_stage >= 14 else CYAN
-            d.text((lx + 20, ty + 46), f"[Part {active_stage+1:02d}/19] {lbl_now}", fill=tcol, font=f_mono(15, bold=True))
-            d.text((lx + 20, ty + 76), f"Metal GPU update: {ms_now:.1f} ms  |  15 sub-assemblies  |  0 ms shader recompile", fill=GREEN, font=f_mono(14))
-        else:
-            d.text((lx + 20, ty + 44), "PASS  ensures { watertight(base, lower_link, forearm); stands_upright }", fill=GREEN, font=f_mono(15, bold=True))
-            d.text((lx + 20, ty + 76), "6-view cross-section blueprint: 226.3 ms  |  GLB + STL + URDF + MJCF ready", fill=CYAN, font=f_mono(14))
+        d.text((lx + 20, ty + 14), "$ solv3d animate --param t=0:1 --frames 180 robot_arm_6dof.s3d", fill=MUTED, font=f_mono(14, bold=True))
+        d.text((lx + 20, ty + 46), phase_lbl, fill=accent, font=f_mono(14, bold=True))
+        d.text((lx + 20, ty + 76), "Apple M4 Metal GPU SDF  |  15 sub-assemblies  |  0 ms shader recompile", fill=GREEN, font=f_mono(14))
 
-        # Right Live GPU Viewport
+        # Right Live 30fps Metal GPU Viewport
         rx, ry, rw, rh = 956, 114, 916, 740
-        if active_stage < 0:
-            im.paste(empty_vp, (rx, ry))
-        else:
-            im.paste(micro_imgs[min(active_stage, 18)], (rx, ry))
+        im.paste(v_arm_asm[vid_idx], (rx, ry))
+        d.rectangle([rx, ry, rx + rw, ry + rh], outline=accent, width=3)
+        draw_pill(d, rx + 20, ry + 20, hud_txt, (8, 16, 30) if accent != AMBER else AMBER, BG if accent == AMBER else accent, f_mono(14, bold=True))
 
-        bcol = AMBER if is_param_mode else (GREEN if active_stage == 19 else (CYAN if flash_alpha > 0.15 else BORDER_HI))
-        bw = 4 if (flash_alpha > 0.15 or is_param_mode or active_stage == 19) else 2
-        d.rectangle([rx, ry, rx + rw, ry + rh], outline=bcol, width=bw)
-
-        if active_stage >= 0:
-            op_idx = min(active_stage, 18)
-            ms_val = micro_ms[op_idx]
-            if is_param_mode:
-                draw_pill(d, rx + 20, ry + 20, f"LIVE KINEMATICS: sh={sh_v:+d}° el={el_v}° jaw={gap_v}mm", AMBER, BG, f_mono(15, bold=True))
-            else:
-                draw_pill(d, rx + 20, ry + 20, f"STEP {op_idx+1:02d}/19  ·  {ms_val:.0f} ms GPU  ·  {micro_labels[op_idx]}", (8, 16, 30), CYAN, f_mono(13, bold=True))
-            if active_stage == 19:
-                draw_pill(d, rx + 20, ry + 60, "✓ 4/4 CONTRACTS PASSED", GREEN, BG, f_mono(15, bold=True))
-                pip_prog = ease_out((f - 246) / 14.0)
-                if pip_prog > 0.05:
-                    px = rx + rw - 540
-                    py = ry + rh - 366 + int((1.0 - pip_prog) * 40)
-                    im.paste(arm_sheet, (px, py))
-                    d.rectangle([px, py, px + 520, py + 346], outline=GREEN, width=3)
-                    draw_pill(d, px + 10, py + 10, "6-VIEW CROSS-SECTION BLUEPRINT (226 ms)", (8, 16, 30), GREEN, f_mono(13, bold=True), px=10, py=4)
+        if is_done:
+            draw_pill(d, rx + 20, ry + 60, "✓ 4/4 CONTRACTS PASSED", GREEN, BG, f_mono(15, bold=True))
+            pip_prog = ease_out((f - 225) / 14.0)
+            if pip_prog > 0.05:
+                px = rx + rw - 540
+                py = ry + rh - 366 + int((1.0 - pip_prog) * 40)
+                im.paste(arm_sheet, (px, py))
+                d.rectangle([px, py, px + 520, py + 346], outline=GREEN, width=3)
+                draw_pill(d, px + 10, py + 10, "6-VIEW CROSS-SECTION BLUEPRINT (332 ms)", (8, 16, 30), GREEN, f_mono(13, bold=True), px=10, py=4)
 
         # Progress bar below viewport
         by = 876
         d.rounded_rectangle([rx, by, rx + rw, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
-        d.text((rx + 24, by + 18), "INTERNAL ACTUATOR PARTS -> FULL 6-DOF INDUSTRIAL ARM (APPLE M4 METAL)", fill=CYAN, font=f_mono(14, bold=True))
+        d.text((rx + 24, by + 18), "SINGLE-FILE CONTINUOUS ASSEMBLY & KINEMATICS (ZERO POP-IN)", fill=CYAN, font=f_mono(14, bold=True))
         steps_txt = [
-            ("1. Base+Bay", 1),
-            ("2. Coils+Gear", 3),
-            ("3. Shoulder", 6),
-            ("4. Truss Arm", 8),
-            ("5. Forearm", 10),
-            ("6. Gripper", 13),
-            ("7. Live FK", 14),
-            ("8. ensures{}", 19),
+            ("1. Coils+Gear", 0.05),
+            ("2. Bearings", 0.16),
+            ("3. Shoulder", 0.28),
+            ("4. Ball-Screw", 0.38),
+            ("5. Bevel Wrist", 0.48),
+            ("6. 6-DOF Motion", 0.58),
+            ("7. ensures{}", 0.99),
         ]
         sx = rx + 24
         for idx_s, (st, thresh) in enumerate(steps_txt):
-            done = active_stage >= thresh
-            col_bg = GREEN if (idx_s == 7 and done) else (AMBER if (idx_s == 6 and is_param_mode) else (CYAN if done else (20, 30, 50)))
+            done = t_val >= thresh or (idx_s == 6 and is_done)
+            col_bg = GREEN if (idx_s == 6 and is_done) else (AMBER if (idx_s == 5 and is_kin and not is_done) else (CYAN if done else (20, 30, 50)))
             col_fg = BG if done else DIM
-            nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(12, bold=True), px=8, py=6)
-            sx = nx + 6
-        d.text((rx + 24, by + 108), "18 copper stator coils, 36-tooth brass harmonic drives, bearings & links — compiled live on GPU.", fill=MUTED, font=f_sans(18))
+            nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(12, bold=True), px=9, py=6)
+            sx = nx + 7
+        d.text((rx + 24, by + 108), "Every internal coil, harmonic tooth, bearing & bevel gear glides smoothly along its true axis.", fill=MUTED, font=f_sans(18))
         return im
 
-    for f in range(285):
+    for f in range(255):
         write_frame(make_typewriter_frame(f))
-    s1_end = make_typewriter_frame(284)
+    s1_end = make_typewriter_frame(254)
 
     # =========================================================================
     # SCENE 2 (9.0s - 21.5s, 375 frames): 1.0x REAL-TIME 4-WAY SPLIT-SCREEN RACE

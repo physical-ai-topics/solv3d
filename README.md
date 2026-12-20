@@ -8,7 +8,7 @@
 >
 > **Global Launch Reel (Typewriter Build + 1.0x 4-Way Split-Screen Race + ATC Cam + MuJoCo Articulated Pick & Place)**: [`docs/media/solv3d_global_launch.mp4`](docs/media/solv3d_global_launch.mp4)
 >
-> **ATC Barrel-Cam Tool Changer (`solv3d animate --verify` · 48/48 frames collision-free)**: [`docs/media/atc_changer_motion.mp4`](docs/media/atc_changer_motion.mp4) · **6-DOF Robot Arm w/ Internal Coils & Harmonic Gears**: [`examples/robot_arm_6dof.s3d`](examples/robot_arm_6dof.s3d) ([`docs/images/robot_arm_6dof.png`](docs/images/robot_arm_6dof.png)) · **Articulated MuJoCo 4.2 Gripper Pick & Place (`6.33 N` grip · `0.02°` tilt)**: [`docs/media/mujoco_gripper_grasp.mp4`](docs/media/mujoco_gripper_grasp.mp4)
+> **6-DOF Robot Arm Coaxial Internal Assembly + Live Kinematics (30fps Metal GPU)**: [`docs/media/robot_arm_assembly.mp4`](docs/media/robot_arm_assembly.mp4) ([`examples/robot_arm_6dof.s3d`](examples/robot_arm_6dof.s3d)) · **ATC Barrel-Cam Tool Changer (`solv3d animate --verify` · 48/48 frames collision-free)**: [`docs/media/atc_changer_motion.mp4`](docs/media/atc_changer_motion.mp4) · **Articulated MuJoCo 4.2 Gripper Pick & Place (`6.33 N` grip · `0.02°` tilt)**: [`docs/media/mujoco_gripper_grasp.mp4`](docs/media/mujoco_gripper_grasp.mp4)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
