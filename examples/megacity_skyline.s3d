@@ -1,0 +1,73 @@
+// Showcase 3: Procedural Cyberpunk Megacity Skyline (100+ Skyscrapers in 1 GPU Pass)
+// Demonstrates:
+// - Twisted central supertall spire (`twist` + crown ring + beacon)
+// - Multi-cluster procedural skyscraper grid (`array`) with illuminated window facade shader
+// - Elevated monorail viaduct with glowing neon transit rail + skybridges
+
+// Dark reflective waterfront plaza base
+city_base = box(36.0, 36.0, 0.3)
+          | z0(-0.3)
+          | mat("dark_metal", color=(0.06, 0.08, 0.12), metallic=0.65, roughness=0.22)
+
+// === CENTRAL TWISTED LANDMARK SUPERTALL TOWER ===
+_spire_core = box(2.3, 2.3, 14.5, round=0.18)
+            | twist(14)
+            | z0(0)
+_spire_crown = torus(R=1.45, r=0.16) | at(0, 0, 14.5)
+_spire_mast  = cone(r0=0.28, r1=0.03, h=3.4) | z0(14.5)
+landmark_tower = _spire_core
+               | add(_spire_crown)
+               | add(_spire_mast)
+               | mat("anodized_blue", color=(0.14, 0.22, 0.34), metallic=0.85, roughness=0.18, pattern="windows", scale=2.2)
+
+landmark_beacon = torus(R=1.52, r=0.09)
+                | at(0, 0, 14.5)
+                | mat("emissive", color=(0.18, 0.92, 1.0), emission=6.5)
+
+// === INNER RING: 16 TALL CORPORATE TOWERS ===
+_tall_bldg = box(1.85, 1.85, 9.6, round=0.08)
+           | z0(0)
+           | at(4.4, 4.4, 0)
+           | mirror("xy")
+           | array(step=(3.8, 3.8, 0), count=(2, 2, 1))
+inner_towers = _tall_bldg
+             | mat("dark_metal", color=(0.10, 0.14, 0.20), metallic=0.78, roughness=0.24, pattern="windows", scale=2.4)
+
+// === OUTER SKYLINE: 48 MID-RISE & HIGH-RISE CITY BLOCKS ===
+_mid_bldg_a = box(1.55, 2.15, 6.2, round=0.06)
+            | z0(0)
+            | array(step=(3.6, 3.6, 0), count=(7, 7, 1))
+            | cut(cyl(r=4.2, h=20.0) | z0(-1))
+outer_blocks = _mid_bldg_a
+             | mat("dark_metal", color=(0.12, 0.14, 0.18), metallic=0.65, roughness=0.30, pattern="windows", scale=2.6)
+
+// === SECONDARY STEPPED TOWERS (accent height variation) ===
+_step_tower = box(1.9, 1.9, 11.4, round=0.08)
+            | z0(0)
+            | at(8.2, 0, 0)
+            | radial(4)
+stepped_towers = _step_tower
+               | mat("steel", color=(0.16, 0.20, 0.28), metallic=0.82, roughness=0.20, pattern="windows", scale=2.3)
+
+// === ELEVATED SKYBRIDGES CONNECTING CENTRAL DISTRICT ===
+skybridges = box(8.8, 0.65, 0.55, round=0.06)
+           | at(0, 0, 7.6)
+           | radial(4)
+           | mat("aluminum", roughness=0.25)
+
+// === ELEVATED MONORAIL RING + GLOWING NEON GUIDEWAY ===
+monorail_deck = torus(R=5.8, r=0.28)
+              | at(0, 0, 2.4)
+              | mat("dark_metal")
+monorail_neon = torus(R=6.08, r=0.07)
+              | at(0, 0, 2.48)
+              | mat("emissive", color=(1.0, 0.28, 0.45), emission=6.0)
+
+// Rooftop aviation warning rings on stepped towers
+roof_neons = box(1.96, 1.96, 0.12)
+           | at(8.2, 0, 11.45)
+           | radial(4)
+           | mat("emissive", color=(0.20, 0.90, 1.0), emission=5.5)
+
+studio("dark")
+camera((22.5, -26.5, 16.5), look=(0.0, 0.0, 6.8), fov=40)

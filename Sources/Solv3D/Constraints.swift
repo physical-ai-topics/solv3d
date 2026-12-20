@@ -703,13 +703,15 @@ public final class SceneEvaluator {
             if let met = a.named("metallic") { m.metallic = clamp(Float(try expectNumber(met, loc: loc)), 0, 1) }
             if let rgh = a.named("roughness") { m.roughness = clamp(Float(try expectNumber(rgh, loc: loc)), 0.04, 1) }
             if let em = a.named("emission") { m.emission = max(0, Float(try expectNumber(em, loc: loc))) }
+            if let sc = a.named("scale") { m.patternScale = max(0.1, Float(try expectNumber(sc, loc: loc))) }
             if let pat = a.named("pattern"), case let .string(ps) = pat {
                 switch ps.lowercased() {
                 case "wood": m.pattern = 1
                 case "checker", "carbon": m.pattern = 2
                 case "brushed": m.pattern = 3
                 case "marble": m.pattern = 4
-                case "grid": m.pattern = 5
+                case "windows", "city": m.pattern = 5
+                case "factory", "grid": m.pattern = 6
                 default: m.pattern = 0
                 }
             }

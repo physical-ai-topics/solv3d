@@ -14,6 +14,10 @@
 
 > Run `python3 bench/head_to_head.py` to reproduce on your own Mac.
 
+| Turbofan Jet Engine Cutaway | Autonomous Robot Gigafactory | Procedural Megacity Skyline |
+|---|---|---|
+| ![Jet Turbine](docs/media/jet_turbine_orbit.gif) | ![Gigafactory](docs/media/gigafactory_orbit.gif) | ![Megacity](docs/media/megacity_orbit.gif) |
+
 | Robot 2-Finger Gripper | LiDAR + Stereo Sensor Mount | 3D-Printable L-Bracket | Ceramic Mug (Auto-Solved) |
 |---|---|---|---|
 | ![Gripper](docs/media/robot_gripper_orbit.gif) | ![Sensor Mount](docs/media/sensor_mount_orbit.gif) | ![Bracket](docs/media/bracket_orbit.gif) | ![Mug](docs/media/mug_orbit.gif) |

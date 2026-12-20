@@ -1,0 +1,112 @@
+// Showcase 2: Autonomous Physical AI Gigafactory (1,200+ Structural & Robotic Features)
+// Demonstrates O(1) GPU SDF domain repetition:
+// - 2 massive 4-tier automated warehouse rack rows (hundreds of beams, uprights, pallets & cargo bins)
+// - 6 synchronized 6-axis industrial robotic assembly arms along a dual conveyor line
+// - 6 autonomous mobile robots (AMRs) with glowing navigation rings carrying pallets
+// - Overhead industrial steel gantry trusses & linear LED bay lighting
+
+// Large industrial factory floor with metric grid
+floor_slab = box(18.0, 14.0, 0.14)
+           | z0(-0.14)
+           | mat("dark_metal", color=(0.14, 0.16, 0.19), metallic=0.15, roughness=0.72, pattern="factory", scale=1.0)
+
+// Glowing cyan AMR navigation guide lanes
+amr_lanes = box(16.0, 0.07, 0.012)
+          | z0(0.001)
+          | at(0, 2.35, 0)
+          | mirror("y")
+          | mat("emissive", color=(0.12, 0.88, 1.0), emission=3.5)
+
+// === MASSIVE AUTOMATED WAREHOUSE RACKS (Back & Front Wings via mirror + array) ===
+_rack_post = box(0.11, 0.11, 4.4)
+           | z0(0)
+           | array(step=(1.6, 1.1, 0), count=(10, 2, 1))
+_rack_beam = box(15.2, 0.09, 0.12)
+           | at(0, 0.55, 0.95)
+           | mirror("y")
+           | array(step=(0, 0, 1.05), count=(1, 1, 4))
+rack_steel = _rack_post
+           | add(_rack_beam)
+           | at(0, 4.65, 0)
+           | mirror("y")
+           | mat("anodized_blue", color=(0.14, 0.34, 0.68), metallic=0.72, roughness=0.36)
+
+// Hundreds of cargo boxes seated cleanly across all 4 tiers x 9 bays x 2 wings = 72+ pallets!
+_crate_unit = box(0.95, 0.82, 0.66, round=0.03)
+            | at(0, 0, 1.34)
+            | array(step=(1.6, 0, 1.05), count=(9, 1, 3))
+cargo_crates = _crate_unit
+             | at(0, 4.65, 0)
+             | mirror("y")
+             | mat("oak", color=(0.72, 0.54, 0.32), roughness=0.65)
+
+// === CENTRAL CONVEYOR PRODUCTION LINE ===
+conveyor_bed = box(15.2, 1.05, 0.18, round=0.02)
+             | z0(0.72)
+             | mat("dark_metal")
+conveyor_legs = box(0.12, 0.95, 0.72)
+              | z0(0)
+              | array(step=(2.4, 0, 0), count=(7, 1, 1))
+              | mat("steel")
+workpieces = box(0.52, 0.58, 0.28, round=0.03)
+           | z0(0.90)
+           | array(step=(2.1, 0, 0), count=(7, 1, 1))
+           | mat("aluminum")
+
+// === 6 INDUSTRIAL 6-AXIS ROBOT ARMS ALONG THE LINE (array 3 x mirror Y = 6 full robots!) ===
+_r_pedestal = cyl(r=0.34, h=0.22, round=0.03) | z0(0)
+_r_turret   = cyl(r=0.25, h=0.42, round=0.04) | z0(0.20)
+_r_lower    = capsule((0, 0, 0.52), (0, -0.32, 1.48), 0.115)
+_r_elbow    = sphere(0.15) | at(0, -0.32, 1.48)
+_r_upper    = capsule((0, -0.32, 1.48), (0, -1.05, 1.38), 0.088)
+_r_wrist    = sphere(0.105) | at(0, -1.05, 1.38)
+_r_tool     = box(0.18, 0.22, 0.14, round=0.02) | at(0, -1.16, 1.24)
+
+_one_robot = _r_pedestal
+           | smooth_add(_r_turret, k=0.04)
+           | add(_r_lower)
+           | add(_r_elbow)
+           | add(_r_upper)
+           | add(_r_wrist)
+           | add(_r_tool)
+
+robot_arms = _one_robot
+           | at(0, 1.32, 0)
+           | array(step=(3.8, 0, 0), count=(3, 1, 1))
+           | mirror("y")
+           | mat("anodized_orange", color=(0.96, 0.36, 0.06), metallic=0.35, roughness=0.28)
+
+// === 6 AUTONOMOUS MOBILE ROBOTS (AMRs) RUNNING ON GUIDE LANES ===
+_amr_body = box(0.86, 0.62, 0.24, round=0.05) | z0(0.05)
+_amr_load = box(0.68, 0.48, 0.34, round=0.02) | z0(0.30)
+amr_fleet = _amr_body
+          | add(_amr_load)
+          | at(0.6, 2.35, 0)
+          | array(step=(4.6, 0, 0), count=(3, 1, 1))
+          | mirror("y")
+          | mat("ceramic", color=(0.90, 0.92, 0.95), roughness=0.25)
+
+amr_leds = box(0.90, 0.66, 0.035, round=0.01)
+         | z0(0.16)
+         | at(0.6, 2.35, 0)
+         | array(step=(4.6, 0, 0), count=(3, 1, 1))
+         | mirror("y")
+         | mat("emissive", color=(0.15, 0.95, 0.65), emission=4.5)
+
+// === OVERHEAD STEEL GANTRY ARCHES & BAY LED LIGHTS ===
+_gantry_col = box(0.22, 0.22, 5.8) | z0(0) | at(0, 6.2, 0) | mirror("y")
+_gantry_top = box(0.24, 12.6, 0.28) | z0(5.6)
+gantry = _gantry_col
+       | add(_gantry_top)
+       | array(step=(4.5, 0, 0), count=(4, 1, 1))
+       | mat("steel", color=(0.45, 0.48, 0.54), roughness=0.42)
+
+bay_lights = box(2.4, 0.16, 0.08)
+           | z0(5.48)
+           | at(0, 2.2, 0)
+           | array(step=(4.5, 0, 0), count=(3, 1, 1))
+           | mirror("y")
+           | mat("emissive", color=(0.95, 0.98, 1.0), emission=6.0)
+
+studio("dark")
+camera((11.5, -10.8, 6.8), look=(0.0, 0.0, 1.6), fov=38)

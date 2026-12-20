@@ -131,14 +131,14 @@ def draw_progress_bar(draw, frac):
 
 def main():
     print("Preloading video clips & static renders...")
+    v_turbine = load_video_frames(os.path.join(MED_DIR, "jet_turbine_orbit.mp4"), 840, 440)
+    v_factory = load_video_frames(os.path.join(MED_DIR, "gigafactory_orbit.mp4"), 840, 440)
+    v_city = load_video_frames(os.path.join(MED_DIR, "megacity_orbit.mp4"), 840, 440)
     v_gripper = load_video_frames(os.path.join(MED_DIR, "robot_gripper_orbit.mp4"), 840, 440)
-    v_sensor = load_video_frames(os.path.join(MED_DIR, "sensor_mount_orbit.mp4"), 840, 440)
-    v_bracket = load_video_frames(os.path.join(MED_DIR, "bracket_orbit.mp4"), 840, 440)
-    v_mug = load_video_frames(os.path.join(MED_DIR, "mug_orbit.mp4"), 840, 440)
     v_mujoco = load_video_frames(os.path.join(MED_DIR, "mujoco_drop_demo.mp4"), 1500, 844)
 
-    im_sheet_grip = fit_image(os.path.join(IMG_DIR, "robot_gripper_sheet.png"), 1600, 780)
-    im_sheet_mug = fit_image(os.path.join(IMG_DIR, "mug_sheet.png"), 1600, 780)
+    im_sheet_grip = fit_image(os.path.join(IMG_DIR, "jet_turbine_sheet.png"), 1600, 780)
+    im_sheet_mug = fit_image(os.path.join(IMG_DIR, "gigafactory_sheet.png"), 1600, 780)
     im_cat_mugs = fit_image(os.path.join(IMG_DIR, "dataset_mugs_catalog.png"), 860, 720)
     im_cat_bots = fit_image(os.path.join(IMG_DIR, "dataset_bottles_catalog.png"), 860, 720)
 
@@ -359,27 +359,27 @@ def main():
         emit(img)
 
     # ------------------------------------------------------------------
-    # SCENE 4: 2x2 SIMULTANEOUS 360-DEG METAL GPU PBR SHOWCASE
+    # SCENE 4: 2x2 SIMULTANEOUS 360-DEG MEGA-SCALE METAL GPU SHOWCASE
     # ------------------------------------------------------------------
     quad_meta = [
-        (v_gripper, 96, 156, "Robot 2-Finger Gripper  ·  128K tris GLB in 87ms"),
-        (v_sensor, 984, 156, "LiDAR + Stereo Mount  ·  131K tris GLB in 83ms"),
-        (v_bracket, 96, 616, "3D-Print L-Bracket  ·  Overhang 5.8% · GLB in 28ms"),
-        (v_mug, 984, 616, "Auto-Solved Ceramic Mug  ·  23.9 FPS on Apple M4"),
+        (v_turbine, 96, 156, "Turbofan Jet Engine Cutaway · 180+ Features · 6-View in 258ms"),
+        (v_factory, 984, 156, "Autonomous Robot Gigafactory · 6 Arms + AMRs + Racks · O(1) GPU"),
+        (v_city, 96, 616, "Procedural Megacity Skyline · 70+ Towers · 1280x720 in 968ms"),
+        (v_gripper, 984, 616, "Physical AI 2-Finger Gripper · 128K tris GLB in 87ms"),
     ]
     for f in range(S4):
         img = Image.new("RGB", (W, H), BG)
         draw = ImageDraw.Draw(img)
         al = ease_out(f / 10.0) * (1.0 - max(0.0, (f - (S4 - 12)) / 12.0))
-        draw.text((96, 44), "Real-Time Metal GPU PBR · 360° Turntables in Seconds", fill=blend_col(BG, WHITE, al), font=F_H1)
-        draw.text((96, 110), "Zero shader recompile  ·  GGX PBR + Soft Shadows + AO + 1-Bounce Reflections  ·  100% Watertight GLB / STL", fill=blend_col(BG, MUTED, al), font=F_SMALL)
+        draw.text((96, 44), "Mega-Scale Assemblies · Rendered From Code in Milliseconds", fill=blend_col(BG, WHITE, al), font=F_H1)
+        draw.text((96, 110), "O(1) GPU Radial & Domain Arrays  ·  Zero Shader Recompile  ·  GGX PBR + Soft Shadows + Reflections", fill=blend_col(BG, MUTED, al), font=F_SMALL)
 
         for frames_list, x, y, lbl in quad_meta:
             fi = int(f * 0.65) % len(frames_list)
             fr = frames_list[fi]
             img.paste(fr, (x, y))
             draw.rounded_rectangle([x, y, x + 840, y + 440], radius=10, outline=BORDER, width=2)
-            draw.rounded_rectangle([x + 12, y + 388, x + 640, y + 428], radius=6, fill=(10, 14, 23))
+            draw.rounded_rectangle([x + 12, y + 388, x + 760, y + 428], radius=6, fill=(10, 14, 23))
             draw.text((x + 24, y + 396), lbl, fill=blend_col(BG, WHITE, al), font=F_SMALL)
         emit(img)
 
@@ -390,8 +390,8 @@ def main():
         img = Image.new("RGB", (W, H), BG)
         draw = ImageDraw.Draw(img)
         al = ease_out(f / 10.0) * (1.0 - max(0.0, (f - (S5 - 12)) / 12.0))
-        draw.text((96, 42), "Agent Vision: 6-View Diagnostic Sheet in 24–63 ms", fill=blend_col(BG, WHITE, al), font=F_H1)
-        draw.text((96, 108), "One GPU pass gives agents Perspective, Front, Right, Top+CoM, Internal Cross-Section & 45° Overhang Heatmap", fill=blend_col(BG, MUTED, al), font=F_SMALL)
+        draw.text((96, 42), "Agent Vision: 6-View Blueprint & Section in One GPU Pass", fill=blend_col(BG, WHITE, al), font=F_H1)
+        draw.text((96, 108), "Perspective · Front · Right · Top+CoM · Internal Cross-Section · 45° Overhang Heatmap", fill=blend_col(BG, MUTED, al), font=F_SMALL)
 
         sheet = im_sheet_grip if f < S5 // 2 else im_sheet_mug
         sw, sh = sheet.size
@@ -400,7 +400,7 @@ def main():
         img.paste(sheet, (sx, sy))
         draw.rounded_rectangle([sx - 2, sy - 2, sx + sw + 2, sy + sh + 2], radius=8, outline=CYAN, width=3)
 
-        tag_txt = "robot_gripper.s3d — 63.4 ms on Apple M4" if f < S5 // 2 else "mug.s3d — 24.5 ms on Apple M4 (hollow section + CoM verified)"
+        tag_txt = "jet_turbine.s3d — 258 ms on Apple M4 (internal shaft & combustor section)" if f < S5 // 2 else "gigafactory.s3d — 294 ms on Apple M4 (full factory floorplan + CoM)"
         draw_badge(draw, sx, sy + sh + 16, tag_txt, GREEN, alpha=al)
         emit(img)
 

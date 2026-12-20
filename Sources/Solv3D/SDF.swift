@@ -428,7 +428,7 @@ public enum SDFCompiler {
         case let .repeatLinear(n, step, count):
             ops.append(GPUOp(opcode: .pushRepeat, p0: Vec4(step.x, step.y, step.z, 0), p1: Vec4(count.x, count.y, count.z, 0)))
             emit(n, into: &ops)
-            ops.append(GPUOp(opcode: .popSpace, p0: Vec4(1.0, 0, 0, 0)))
+            ops.append(GPUOp(opcode: .popSpace, p0: Vec4(0.85, 0, 0, 0)))
         }
     }
 }
@@ -583,23 +583,23 @@ public enum SDFEvaluator {
                 let c = cos(k * p.x), s = sin(k * p.x)
                 let np = Vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z)
                 pushP(np)
-            case 36: // PushRepeat
+            case 36: // PushRepeat (exact for both odd & even counts)
                 let step = Vec3(op.p0.x, op.p0.y, op.p0.z)
                 let cnt = Vec3(op.p1.x, op.p1.y, op.p1.z)
                 var np = p
                 if step.x > 1e-6 && cnt.x > 1 {
-                    let half = (cnt.x - 1) * 0.5
-                    let id = clamp(round(p.x / step.x), -half, half)
+                    let halfSpan = (cnt.x - 1) * 0.5
+                    let id = clamp(round(p.x / step.x + halfSpan), 0, cnt.x - 1) - halfSpan
                     np.x = p.x - step.x * id
                 }
                 if step.y > 1e-6 && cnt.y > 1 {
-                    let half = (cnt.y - 1) * 0.5
-                    let id = clamp(round(p.y / step.y), -half, half)
+                    let halfSpan = (cnt.y - 1) * 0.5
+                    let id = clamp(round(p.y / step.y + halfSpan), 0, cnt.y - 1) - halfSpan
                     np.y = p.y - step.y * id
                 }
                 if step.z > 1e-6 && cnt.z > 1 {
-                    let half = (cnt.z - 1) * 0.5
-                    let id = clamp(round(p.z / step.z), -half, half)
+                    let halfSpan = (cnt.z - 1) * 0.5
+                    let id = clamp(round(p.z / step.z + halfSpan), 0, cnt.z - 1) - halfSpan
                     np.z = p.z - step.z * id
                 }
                 pushP(np)

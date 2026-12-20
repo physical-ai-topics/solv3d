@@ -205,21 +205,24 @@ public enum MetalShaderSource {
                     p = float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
                     break;
                 }
-                case 36: { // PushRepeat
+                case 36: { // PushRepeat (exact for both odd & even counts)
                     if (pTop < 8) pStack[pTop++] = p;
                     float3 step = op.p0.xyz;
                     float3 cnt = op.p1.xyz;
                     if (step.x > 1e-6f && cnt.x > 1.0f) {
                         float halfSpan = (cnt.x - 1.0f) * 0.5f;
-                        p.x -= step.x * clamp(round(p.x / step.x), -halfSpan, halfSpan);
+                        float id = clamp(round(p.x / step.x + halfSpan), 0.0f, cnt.x - 1.0f) - halfSpan;
+                        p.x -= step.x * id;
                     }
                     if (step.y > 1e-6f && cnt.y > 1.0f) {
                         float halfSpan = (cnt.y - 1.0f) * 0.5f;
-                        p.y -= step.y * clamp(round(p.y / step.y), -halfSpan, halfSpan);
+                        float id = clamp(round(p.y / step.y + halfSpan), 0.0f, cnt.y - 1.0f) - halfSpan;
+                        p.y -= step.y * id;
                     }
                     if (step.z > 1e-6f && cnt.z > 1.0f) {
                         float halfSpan = (cnt.z - 1.0f) * 0.5f;
-                        p.z -= step.z * clamp(round(p.z / step.z), -halfSpan, halfSpan);
+                        float id = clamp(round(p.z / step.z + halfSpan), 0.0f, cnt.z - 1.0f) - halfSpan;
+                        p.z -= step.z * id;
                     }
                     break;
                 }
@@ -293,17 +296,30 @@ public enum MetalShaderSource {
             float v = sin(p.x * scale * 2.5f + p.y * scale * 1.4f + 2.2f * sin(p.z * scale * 2.0f + sin(p.x * scale * 3.0f)));
             float vein = smoothstep(0.65f, 0.98f, abs(v));
             return mix(baseCol * 0.72f, baseCol, vein);
+        } else if (pat == 5) { // Skyscraper illuminated window facade
+            float3 g = p * scale;
+            float2 cell = floor(float2(g.x + g.y, g.z * 1.45f));
+            float2 f = fract(float2(g.x + g.y, g.z * 1.45f));
+            float inWin = step(0.18f, f.x) * step(f.x, 0.82f) * step(0.28f, f.y) * step(f.y, 0.72f);
+            float h = fract(sin(dot(cell, float2(127.1f, 311.7f))) * 43758.5453f);
+            float lit = step(0.46f, h) * inWin;
+            float3 winCol = mix(float3(1.15f, 0.78f, 0.34f), float3(0.32f, 0.76f, 1.15f), step(0.76f, h));
+            return mix(baseCol, winCol * 1.75f, lit);
+        } else if (pat == 6) { // Smart factory industrial floor grid + safety lanes
+            float2 g = fract(p.xy * scale);
+            float line = (g.x < 0.035f || g.y < 0.035f) ? 1.0f : 0.0f;
+            return mix(baseCol, baseCol * 1.45f + float3(0.03f, 0.05f, 0.07f), line);
         }
         return baseCol;
     }
 
     inline float3 envColor(float3 rd, int preset) {
         float h = clamp(rd.z * 0.5f + 0.5f, 0.0f, 1.0f);
-        if (preset == 2) { // Dark studio
-            float3 lo = float3(0.03f, 0.035f, 0.048f);
-            float3 hi = float3(0.11f, 0.14f, 0.20f);
+        if (preset == 2) { // Dark cinematic studio
+            float3 lo = float3(0.015f, 0.020f, 0.032f);
+            float3 hi = float3(0.065f, 0.095f, 0.165f);
             float rim = pow(max(0.0f, dot(rd, normalize(float3(-0.6f, 0.7f, 0.4f)))), 18.0f);
-            return mix(lo, hi, pow(h, 0.7f)) + float3(0.35f, 0.55f, 0.85f) * rim;
+            return mix(lo, hi, pow(h, 0.75f)) + float3(0.25f, 0.45f, 0.75f) * rim;
         } else if (preset == 1) { // Cool tech studio
             float3 lo = float3(0.16f, 0.19f, 0.24f);
             float3 hi = float3(0.42f, 0.52f, 0.66f);
@@ -444,7 +460,7 @@ public enum MetalShaderSource {
             bool hit = false;
             float floorFlag = (mode == 0) ? hasFloor : 0.0f;
 
-            for (int i = 0; i < 128; ++i) {
+            for (int i = 0; i < 200; ++i) {
                 float3 p = ro + rd * t;
                 float2 d = mapScene(ops, u.opCount, p, floorZ, floorFlag);
                 if (d.x < hitEps) {
@@ -452,7 +468,7 @@ public enum MetalShaderSource {
                     hitMat = d.y;
                     break;
                 }
-                t += max(d.x * 0.92f, hitEps * 1.5f);
+                t += max(d.x * 0.88f, hitEps * 1.5f);
                 if (t > maxDist) break;
             }
 
@@ -520,10 +536,14 @@ public enum MetalShaderSource {
                     } else {
                         int midx = clamp(int(round(hitMat)), 0, int(u.matCount) - 1);
                         GPUMaterial m = mats[midx];
-                        albedo = proceduralColor(m.colorAndMetallic.rgb, pos, int(round(m.roughEmitPatScale.z)), m.roughEmitPatScale.w);
+                        int patId = int(round(m.roughEmitPatScale.z));
+                        albedo = proceduralColor(m.colorAndMetallic.rgb, pos, patId, m.roughEmitPatScale.w);
                         metallic = m.colorAndMetallic.w;
                         roughness = clamp(m.roughEmitPatScale.x, 0.04f, 1.0f);
                         emission = m.roughEmitPatScale.y;
+                        if (patId == 5 && (albedo.x + albedo.y + albedo.z) > 1.3f) {
+                            emission = max(emission, 1.6f);
+                        }
                     }
 
                     float ao = calcAO(ops, u.opCount, pos, N, sceneR, floorZ, floorFlag);
