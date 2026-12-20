@@ -2,7 +2,9 @@
 
 **GPU-native, Constraint-First 3D Modeling Engine with Auto-Optimization (`solve`) and Rattle-Style Contracts (`ensures`) for AI Agents.**
 
-> One **834 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
+> One **926 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
+>
+> **Launch Demo Reel (1920×1080 30fps)**: [`docs/media/solv3d_launch_reel.mp4`](docs/media/solv3d_launch_reel.mp4) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4) · **X Thread Draft**: [`docs/articles/x_launch_thread.md`](docs/articles/x_launch_thread.md)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
