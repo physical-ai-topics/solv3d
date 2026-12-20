@@ -4,9 +4,9 @@
 
 > One **926 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
 >
-> **Editorial Presentation Reel (PHYSICAL AI TOPICS Style)**: [`docs/media/solv3d_editorial_reel.mp4`](docs/media/solv3d_editorial_reel.mp4) · **6-Slide Deck**: [`docs/slides/`](docs/slides/)
+> **Global Launch Reel (Typewriter Build + 1.0x 4-Way Split-Screen Race + MuJoCo Drop Test)**: [`docs/media/solv3d_global_launch.mp4`](docs/media/solv3d_global_launch.mp4)
 >
-> **1.0x Real-Time Race (`solv3d` 1.11s vs Blender 5.3.1 12.41s)**: [`docs/media/solv3d_vs_blender_race.mp4`](docs/media/solv3d_vs_blender_race.mp4) · **Full Launch Reel**: [`docs/media/solv3d_launch_reel.mp4`](docs/media/solv3d_launch_reel.mp4) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4)
+> **Editorial Presentation Reel (JP / PHYSICAL AI TOPICS Style)**: [`docs/media/solv3d_editorial_reel.mp4`](docs/media/solv3d_editorial_reel.mp4) · **6-Slide Deck**: [`docs/slides/`](docs/slides/) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
@@ -17,13 +17,13 @@
 
 > Run `python3 bench/run_fair_and_scaling.py` or `python3 bench/head_to_head.py` to reproduce on your own Mac.
 
-| Turbofan Jet Engine Cutaway | Autonomous Robot Gigafactory | Procedural Megacity Skyline |
+| Turbofan Jet Engine Cutaway | Autonomous Robot Gigafactory | Robot 2-Finger Gripper |
 |---|---|---|
-| ![Jet Turbine](docs/media/jet_turbine_orbit.gif) | ![Gigafactory](docs/media/gigafactory_orbit.gif) | ![Megacity](docs/media/megacity_orbit.gif) |
+| ![Jet Turbine](docs/media/jet_turbine_orbit.gif) | ![Gigafactory](docs/media/gigafactory_orbit.gif) | ![Gripper](docs/media/robot_gripper_orbit.gif) |
 
-| Robot 2-Finger Gripper | LiDAR + Stereo Sensor Mount | 3D-Printable L-Bracket | Ceramic Mug (Auto-Solved) |
-|---|---|---|---|
-| ![Gripper](docs/media/robot_gripper_orbit.gif) | ![Sensor Mount](docs/media/sensor_mount_orbit.gif) | ![Bracket](docs/media/bracket_orbit.gif) | ![Mug](docs/media/mug_orbit.gif) |
+| LiDAR + Stereo Sensor Mount | 3D-Printable L-Bracket | Ceramic Mug (Auto-Solved) |
+|---|---|---|
+| ![Sensor Mount](docs/media/sensor_mount_orbit.gif) | ![Bracket](docs/media/bracket_orbit.gif) | ![Mug](docs/media/mug_orbit.gif) |
 
 ---
 
@@ -163,6 +163,7 @@ Exposed MCP tools: `spec`, `eval`, `diagnose`, `render`, `variants`.
 
 ## Articles, Slides & Documentation
 
+- **English X Launch Thread (Copy-Paste Ready)**: [docs/articles/x_launch_thread_en.md](docs/articles/x_launch_thread_en.md)
 - **Presentation Slides (6 × 1920×1080 PNG, PHYSICAL AI TOPICS tone)**: [`docs/slides/slide_01_hero.png`](docs/slides/slide_01_hero.png) · [`slide_02_scaling_101x.png`](docs/slides/slide_02_scaling_101x.png) · [`slide_03_fair_benchmark.png`](docs/slides/slide_03_fair_benchmark.png) · [`slide_04_agent_vision.png`](docs/slides/slide_04_agent_vision.png) · [`slide_05_physical_ai_factory.png`](docs/slides/slide_05_physical_ai_factory.png) · [`slide_06_outro.png`](docs/slides/slide_06_outro.png)
 - [Main Technical Comparison & Benchmarks (JP)](docs/articles/01_solv3d_vs_bob_deep_dive.md)
 - [Industry Use Case 1: Physical AI & Robotics Hardware Prototyping (JP)](docs/articles/02_industry_physical_ai_robotics.md)

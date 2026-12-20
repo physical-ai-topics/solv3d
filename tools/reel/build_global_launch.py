@@ -1,0 +1,771 @@
+#!/usr/bin/env python3
+"""
+Build the dark-mode, 100% English global launch video for X / Hacker News / GitHub:
+  docs/media/solv3d_global_launch.mp4 (1920x1080, 30fps, ~34s)
+
+Scenes:
+  1. High-speed Typewriter Progressive Build (0.0s - 9.0s):
+     Streams robot_gripper.s3d line-by-line on the left while real Metal GPU
+     stages snap into existence on the right with measured ms badges + 6-view ensures{} pass.
+  2. 1.0x Real-Time 4-Way Split-Screen Race (9.0s - 21.5s):
+     Exact same 180-part Turbofan Jet Engine (1280x720, cold start on Apple M4):
+       Q1: solv3d (Metal GPU SDF)          -> 1.38s 6-view / 1.83s PBR -> spins 360° while others wait
+       Q2: Blender 5.3.1 EEVEE GPU         -> 4.02s (single view)
+       Q3: Blender 5.3.1 Cycles CPU        -> 10.74s (single view)
+       Q4: Blender 5.3.1 Cycles Metal GPU  -> 243.3s (~4 min, still compiling Metal kernels at 12s)
+  3. 1,024-Part O(1) Scaling (101.2x) + Practical Industrial Hardware (21.5s - 27.0s):
+     No toy buildings — Autonomous Robot Smart Factory + LiDAR/Stereo Sensor Mount + 1024-part array.
+  4. Live MuJoCo 4.2.0 Drop Test (16/16 upright, 0.051° tilt) + Dark Global CTA (27.0s - 34.0s).
+"""
+import json
+import math
+import subprocess
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path("/Users/isseikuwatani/.t3/projects/solv3d")
+OUT_MP4 = ROOT / "docs/media/solv3d_global_launch.mp4"
+FFMPEG = "/opt/homebrew/bin/ffmpeg"
+
+W, H, FPS = 1920, 1080, 30
+
+# Dark high-contrast global engineering palette
+BG       = (6, 9, 17)
+PANEL    = (12, 18, 32)
+PANEL2   = (17, 25, 43)
+BORDER   = (34, 48, 74)
+BORDER_HI= (54, 78, 116)
+TEXT     = (244, 248, 255)
+MUTED    = (142, 160, 190)
+DIM      = (92, 108, 138)
+CYAN     = (0, 229, 255)
+BLUE     = (59, 130, 246)
+GREEN    = (16, 185, 129)
+AMBER    = (245, 158, 11)
+ORANGE   = (251, 146, 60)
+RED      = (239, 68, 68)
+PURPLE   = (167, 139, 250)
+
+FONT_CACHE = {}
+
+def f_sans(size, bold=False):
+    key = ("sans", size, bold)
+    if key not in FONT_CACHE:
+        path = "/System/Library/Fonts/Supplemental/Arial Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Arial.ttf"
+        FONT_CACHE[key] = ImageFont.truetype(path, size)
+    return FONT_CACHE[key]
+
+def f_black(size):
+    key = ("black", size)
+    if key not in FONT_CACHE:
+        FONT_CACHE[key] = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Black.ttf", size)
+    return FONT_CACHE[key]
+
+def f_mono(size, bold=False):
+    key = ("mono", size, bold)
+    if key not in FONT_CACHE:
+        path = "/System/Library/Fonts/Menlo.ttc"
+        FONT_CACHE[key] = ImageFont.truetype(path, size, index=1 if bold else 0)
+    return FONT_CACHE[key]
+
+def fit_cover(im, tw, th):
+    iw, ih = im.size
+    s = max(tw / iw, th / ih)
+    nw, nh = int(round(iw * s)), int(round(ih * s))
+    r = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    x0 = (nw - tw) // 2
+    y0 = (nh - th) // 2
+    return r.crop((x0, y0, x0 + tw, y0 + th))
+
+def fit_contain(im, tw, th, bg=PANEL):
+    iw, ih = im.size
+    s = min(tw / iw, th / ih)
+    nw, nh = int(round(iw * s)), int(round(ih * s))
+    r = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    out = Image.new("RGB", (tw, th), bg)
+    out.paste(r, ((tw - nw) // 2, (th - nh) // 2))
+    return out
+
+def load_video_frames(path, tw, th, max_frames=240):
+    cmd = [
+        FFMPEG, "-nostdin", "-loglevel", "error", "-i", str(path),
+        "-vf", f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th}",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
+    ]
+    raw = subprocess.run(cmd, check=True, stdout=subprocess.PIPE).stdout
+    fsz = tw * th * 3
+    n = min(max_frames, len(raw) // fsz)
+    return [Image.frombytes("RGB", (tw, th), raw[i*fsz:(i+1)*fsz]) for i in range(n)]
+
+def ease_out(t):
+    t = max(0.0, min(1.0, t))
+    return 1.0 - (1.0 - t) ** 3
+
+def draw_pill(d, x, y, text, bg_col, fg_col=BG, font=None, px=14, py=6, radius=6):
+    font = font or f_mono(15, bold=True)
+    bb = d.textbbox((0, 0), text, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    d.rounded_rectangle([x, y, x + tw + px * 2, y + th + py * 2], radius=radius, fill=bg_col)
+    d.text((x + px - bb[0], y + py - bb[1]), text, fill=fg_col, font=font)
+    return x + tw + px * 2
+
+def draw_top_header(d, tag, title, right_badge=None, right_col=CYAN):
+    d.rectangle([0, 0, W, 86], fill=(9, 14, 26))
+    d.line([(0, 86), (W, 86)], fill=BORDER, width=2)
+    # solv3d wordmark
+    d.text((48, 22), "solv", fill=TEXT, font=f_black(34))
+    d.text((129, 22), "3d", fill=CYAN, font=f_black(34))
+    d.line([(194, 20), (194, 66)], fill=BORDER_HI, width=2)
+    draw_pill(d, 214, 27, tag, (14, 34, 58), CYAN, f_mono(15, bold=True), px=12, py=6)
+    d.text((430 if len(tag) < 16 else 475, 29), title, fill=TEXT, font=f_sans(24, bold=True))
+    if right_badge:
+        bb = d.textbbox((0, 0), right_badge, font=f_mono(24, bold=True))
+        rw = bb[2] - bb[0]
+        d.rounded_rectangle([W - rw - 88, 19, W - 48, 67], radius=8, fill=(14, 26, 44), outline=right_col, width=2)
+        d.text((W - rw - 68, 28), right_badge, fill=right_col, font=f_mono(24, bold=True))
+
+def draw_syntax_line(d, x, y, line, font):
+    """Simple, crisp syntax highlighter for .s3d code."""
+    s = line
+    if s.strip().startswith("//"):
+        d.text((x, y), s, fill=(94, 114, 145), font=font)
+        return
+    # Tokenize by spaces preserving indentation
+    cx = x
+    i = 0
+    keywords = {"param", "in", "ensures", "solve", "studio", "camera"}
+    ops = {"cyl", "box", "cut", "at", "z0", "radial", "center_on", "attach", "rot", "mirror", "mat", "watertight", "stands_upright", "side"}
+    while i < len(s):
+        ch = s[i]
+        if ch == '"':
+            j = s.find('"', i + 1)
+            j = len(s) if j == -1 else j + 1
+            tok = s[i:j]
+            col = GREEN
+            i = j
+        elif ch.isalpha() or ch == "_":
+            j = i
+            while j < len(s) and (s[j].isalnum() or s[j] == "_"):
+                j += 1
+            tok = s[i:j]
+            if tok in keywords:
+                col = PURPLE
+            elif tok in ops:
+                col = CYAN
+            else:
+                col = TEXT
+            i = j
+        elif ch.isdigit():
+            j = i
+            while j < len(s) and (s[j].isdigit() or s[j] in ".mmdeg"):
+                j += 1
+            tok = s[i:j]
+            col = AMBER
+            i = j
+        elif ch in "|={}()[]":
+            tok = ch
+            col = (120, 175, 255)
+            i += 1
+        else:
+            tok = ch
+            col = MUTED
+            i += 1
+        d.text((cx, y), tok, fill=col, font=font)
+        cx += d.textlength(tok, font=font)
+
+def main():
+    print("Loading verified assets...")
+    # Gripper progressive stages (dark studio)
+    gdir = ROOT / "out/gripper_stages"
+    gtim = json.loads((gdir / "timings_dark.json").read_text())
+    gripper_imgs = [fit_cover(Image.open(s["png"]).convert("RGB"), 916, 740) for s in gtim["stages"]]
+    gripper_ms = [s["wall_ms"] for s in gtim["stages"]]
+    gripper_labels = [s["label"] for s in gtim["stages"]]
+    gripper_sheet = fit_contain(Image.open(gdir / "stage7_sheet_dark.png").convert("RGB"), 520, 346, bg=(10, 15, 26))
+
+    # 4-way race assets (exact same 180-part turbine)
+    rdir = ROOT / "out/race_stages"
+    fdir = ROOT / "out/fair_bench"
+    Q_W, Q_H = 904, 412
+    t_stages = [fit_cover(Image.open(rdir / f"stage{i}.png").convert("RGB"), Q_W, Q_H) for i in range(1, 7)]
+    t_sheet = fit_contain(Image.open(fdir / "fair_s3d_sheet.png").convert("RGB"), Q_W, Q_H, bg=(8, 13, 24))
+    t_pbr = fit_cover(Image.open(fdir / "fair_s3d_spp2.png").convert("RGB"), Q_W, Q_H)
+    b_eevee = fit_cover(Image.open(fdir / "fair_blender_eevee.png").convert("RGB"), Q_W, Q_H)
+    b_cycles = fit_cover(Image.open(fdir / "fair_blender_cycles_cpu.png").convert("RGB"), Q_W, Q_H)
+    scale_1024 = fit_cover(Image.open(fdir / "scale_s3d_1024.png").convert("RGB"), 260, 160)
+
+    # Live orbit & MuJoCo clips (ZERO megacity!)
+    v_turbine_q = load_video_frames(ROOT / "docs/media/jet_turbine_orbit.mp4", Q_W, Q_H, max_frames=90)
+    v_factory = load_video_frames(ROOT / "docs/media/gigafactory_orbit.mp4", 756, 384, max_frames=90)
+    v_sensor = load_video_frames(ROOT / "docs/media/sensor_mount_orbit.mp4", 756, 384, max_frames=90)
+    v_mujoco = load_video_frames(ROOT / "docs/media/mujoco_drop_demo.mp4", 1220, 686, max_frames=180)
+
+    bench = json.loads((ROOT / "bench/fair_and_scaling.json").read_text())
+
+    # Open ffmpeg writer
+    cmd = [
+        FFMPEG, "-y", "-nostdin", "-loglevel", "error",
+        "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
+        "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+        "-preset", "medium", "-movflags", "+faststart",
+        str(OUT_MP4),
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    def write_frame(im):
+        proc.stdin.write(im.tobytes())
+
+    def crossfade(a, b, n=8):
+        for k in range(n):
+            write_frame(Image.blend(a, b, ease_out((k + 1) / (n + 1))))
+
+    # =========================================================================
+    # SCENE 1 (0.0s - 9.0s, 270 frames): HIGH-SPEED TYPEWRITER PROGRESSIVE BUILD
+    # =========================================================================
+    CODE_BLOCKS = [
+        # (start_f, end_f, stage_idx_when_done, lines)
+        (0, 34, 0, [
+            "// 2-Finger Robot Gripper (robot_gripper.s3d)",
+            "param finger_gap = 28mm in [14mm, 52mm]",
+            "param finger_len = 68mm in [45mm, 95mm]",
+            "",
+            "_bolts = cyl(r=2.4mm, h=20mm) | at(22mm,0,0) | radial(6)",
+            "flange = cyl(r=32mm, h=12mm, round=1.5mm)",
+            "       | z0(0) | cut(_bolts) | mat(\"titanium\")",
+        ]),
+        (34, 68, 1, [
+            "",
+            "housing = box(84mm, 44mm, 46mm, round=5mm)",
+            "        | center_on(flange)",
+            "        | mat(\"anodized_blue\", metallic=0.82)",
+        ]),
+        (68, 96, 2, [
+            "",
+            "rail = box(76mm, 18mm, 8mm, round=1mm)",
+            "     | center_on(housing) | mat(\"steel\")",
+        ]),
+        (96, 132, 3, [
+            "",
+            "servo_cap = cyl(r=16mm, h=14mm) | rot(0,90,0)",
+            "          | attach(housing.side(\"-X\"), overlap=2mm)",
+            "led = box(24mm, 4mm, 4mm) | attach(housing.side(\"-Y\"))",
+            "    | mat(\"emissive\", color=(0.18,0.92,1.0))",
+        ]),
+        (132, 168, 4, [
+            "",
+            "_jaw = box(12mm, 24mm, finger_len, round=2.5mm)",
+            "     | at(finger_gap*0.5 + 6mm, 0, rail.max.z + 33mm)",
+            "fingers = _jaw | mirror(\"x\") | mat(\"aluminum\")",
+        ]),
+        (168, 200, 5, [
+            "",
+            "_pad = box(3.5mm, 20mm, 34mm, round=1mm)",
+            "pads = _pad | mirror(\"x\") | mat(\"anodized_orange\")",
+        ]),
+        (200, 232, 6, [
+            "",
+            "ensures {",
+            "  watertight(flange); watertight(housing); watertight(fingers)",
+            "  stands_upright(flange); stands_upright(housing)",
+            "}",
+        ]),
+    ]
+
+    # Pre-build empty dark grid viewport for frame 0..33
+    empty_vp = Image.new("RGB", (916, 740), (9, 14, 24))
+    ed = ImageDraw.Draw(empty_vp)
+    for gx in range(0, 916, 44):
+        ed.line([(gx, 0), (gx, 740)], fill=(18, 28, 46), width=1)
+    for gy in range(0, 740, 44):
+        ed.line([(0, gy), (916, gy)], fill=(18, 28, 46), width=1)
+    ed.text((310, 355), "EMPTY CANVAS · WAITING FOR SDF", fill=DIM, font=f_mono(17, bold=True))
+
+    def make_typewriter_frame(f):
+        im = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(im)
+        draw_top_header(d, "LIVE BUILD", "Blank Canvas -> Contract-Verified Robot Gripper on Metal GPU", "ZERO COORD MATH", CYAN)
+
+        # Left IDE panel
+        lx, ly, lw, lh = 48, 114, 880, 914
+        d.rounded_rectangle([lx, ly, lx + lw, ly + lh], radius=12, fill=PANEL, outline=BORDER, width=2)
+        # Window bar
+        d.rounded_rectangle([lx, ly, lx + lw, ly + 44], radius=12, fill=(16, 24, 42))
+        d.rectangle([lx, ly + 30, lx + lw, ly + 44], fill=(16, 24, 42))
+        for idx_dot, dc in enumerate([(239, 68, 68), (245, 158, 11), (16, 185, 129)]):
+            d.ellipse([lx + 18 + idx_dot * 22, ly + 15, lx + 30 + idx_dot * 22, ly + 27], fill=dc)
+        d.text((lx + 96, ly + 13), "robot_gripper.s3d  —  AI Agent Live Code Stream", fill=MUTED, font=f_mono(15, bold=True))
+
+        # Collect visible lines & typewriter progress
+        code_font = f_mono(15, bold=False)
+        vis_lines = []
+        active_stage = -1
+        flash_alpha = 0.0
+        for s_f, e_f, stg, lines in CODE_BLOCKS:
+            if f >= e_f:
+                vis_lines.extend(lines)
+                active_stage = stg
+                if f - e_f < 7:
+                    flash_alpha = max(flash_alpha, 1.0 - (f - e_f) / 7.0)
+            elif f >= s_f:
+                prog = (f - s_f) / max(1, (e_f - s_f))
+                total_chars = sum(len(ln) + 1 for ln in lines)
+                budget = int(total_chars * prog)
+                rem = budget
+                for ln in lines:
+                    if rem <= 0:
+                        break
+                    if rem >= len(ln) + 1:
+                        vis_lines.append(ln)
+                        rem -= (len(ln) + 1)
+                    else:
+                        vis_lines.append(ln[:rem])
+                        rem = 0
+                break
+
+        cy = ly + 54
+        for idx_ln, ln in enumerate(vis_lines):
+            d.text((lx + 16, cy), f"{idx_ln+1:2d}", fill=DIM, font=f_mono(14))
+            draw_syntax_line(d, lx + 48, cy, ln, code_font)
+            if idx_ln == len(vis_lines) - 1 and f < 236:
+                cw = d.textlength(ln, font=code_font)
+                if (f // 3) % 2 == 0:
+                    d.rectangle([lx + 50 + cw, cy + 2, lx + 59 + cw, cy + 19], fill=CYAN)
+            cy += 22
+
+        # Terminal output at bottom of IDE panel
+        ty = ly + lh - 122
+        d.line([(lx, ty), (lx + lw, ty)], fill=BORDER, width=2)
+        d.text((lx + 20, ty + 14), "$ solv3d eval --render robot_gripper.s3d", fill=MUTED, font=f_mono(15, bold=True))
+        if active_stage < 0:
+            d.text((lx + 20, ty + 46), "Streaming constraints from AI agent...", fill=AMBER, font=f_mono(16))
+        elif active_stage < 6:
+            ms_now = gripper_ms[active_stage]
+            d.text((lx + 20, ty + 46), f"[Stage {active_stage+1}/6] {gripper_labels[active_stage]}", fill=CYAN, font=f_mono(16, bold=True))
+            d.text((lx + 20, ty + 76), f"Metal GPU render: {ms_now:.1f} ms  |  Shader recompile: 0 ms", fill=GREEN, font=f_mono(15))
+        else:
+            d.text((lx + 20, ty + 44), "PASS  ensures { 5/5 contracts verified: watertight, upright }", fill=GREEN, font=f_mono(16, bold=True))
+            d.text((lx + 20, ty + 76), "6-view blueprint: 172.1 ms  |  GLB + STL + URDF + MJCF ready", fill=CYAN, font=f_mono(15))
+
+        # Right Live GPU Viewport
+        rx, ry, rw, rh = 956, 114, 916, 740
+        if active_stage < 0:
+            im.paste(empty_vp, (rx, ry))
+        else:
+            stg_img = gripper_imgs[min(active_stage, 5)]
+            im.paste(stg_img, (rx, ry))
+
+        # Subtle cyan flash border on each stage snap
+        bcol = CYAN if flash_alpha > 0.2 else (GREEN if active_stage == 6 else BORDER_HI)
+        bw = 4 if flash_alpha > 0.2 or active_stage == 6 else 2
+        d.rectangle([rx, ry, rx + rw, ry + rh], outline=bcol, width=bw)
+
+        # Top-left HUD badge inside viewport
+        if active_stage >= 0:
+            stage_num = min(active_stage + 1, 6)
+            ms_val = gripper_ms[min(active_stage, 5)]
+            draw_pill(d, rx + 20, ry + 20, f"STAGE {stage_num}/6  ·  {ms_val:.0f} ms GPU", (8, 16, 30), CYAN, f_mono(16, bold=True))
+            if active_stage == 6:
+                draw_pill(d, rx + 20, ry + 64, "✓ 5/5 CONTRACTS PASSED", GREEN, BG, f_mono(16, bold=True))
+                # Snap-in 6-view diagnostic blueprint PiP in bottom-right of viewport
+                pip_prog = ease_out((f - 232) / 14.0)
+                if pip_prog > 0.05:
+                    px = rx + rw - 540
+                    py = ry + rh - 366 + int((1.0 - pip_prog) * 40)
+                    im.paste(gripper_sheet, (px, py))
+                    d.rectangle([px, py, px + 520, py + 346], outline=GREEN, width=3)
+                    draw_pill(d, px + 10, py + 10, "6-VIEW AGENT BLUEPRINT (172 ms)", (8, 16, 30), GREEN, f_mono(13, bold=True), px=10, py=4)
+
+        # Progress bar below viewport
+        by = 876
+        d.rounded_rectangle([rx, by, rx + rw, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
+        d.text((rx + 24, by + 18), "CONSTRAINT-FIRST PIPELINE (NO MANUAL XYZ MATH)", fill=CYAN, font=f_mono(15, bold=True))
+        steps_txt = ["1. Flange", "2. Housing", "3. Rail", "4. Servo+LED", "5. Fingers", "6. TPU Pads", "7. ensures{}"]
+        sx = rx + 24
+        for idx_s, st in enumerate(steps_txt):
+            done = active_stage >= idx_s
+            col_bg = GREEN if (idx_s == 6 and done) else (CYAN if done else (20, 30, 50))
+            col_fg = BG if done else DIM
+            nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(13, bold=True), px=10, py=6)
+            sx = nx + 8
+        d.text((rx + 24, by + 108), "Every part snaps via center_on() / attach() / mirror() — zero floating or colliding parts.", fill=MUTED, font=f_sans(18))
+        return im
+
+    for f in range(270):
+        write_frame(make_typewriter_frame(f))
+    s1_end = make_typewriter_frame(269)
+
+    # =========================================================================
+    # SCENE 2 (9.0s - 21.5s, 375 frames): 1.0x REAL-TIME 4-WAY SPLIT-SCREEN RACE
+    # =========================================================================
+    T_SOLV_SHEET = bench["solv3d"]["sheet_6view"]["total_wall_s"]        # 1.378
+    T_SOLV_PBR   = bench["solv3d"]["pbr_1280x720_spp2"]["total_wall_s"]  # 1.830
+    T_EEVEE      = bench["blender_eevee_gpu"]["total_wall_s"]            # 4.024
+    T_CYCLES_CPU = bench["blender_cycles_cpu"]["total_wall_s"]           # 10.743
+    T_CYCLES_GPU = bench["blender_cycles_metal_gpu"]["total_wall_s"]     # 243.348
+
+    def draw_quad_header(d, x, y, w, title, badge, badge_bg, badge_fg=BG):
+        d.rectangle([x, y, x + w, y + 42], fill=(14, 21, 38))
+        d.text((x + 14, y + 10), title, fill=TEXT, font=f_sans(19, bold=True))
+        bb = d.textbbox((0, 0), badge, font=f_mono(15, bold=True))
+        bw = bb[2] - bb[0] + 24
+        draw_pill(d, x + w - bw - 10, y + 7, badge, badge_bg, badge_fg, f_mono(15, bold=True), px=12, py=5)
+
+    def draw_waiting_box(d, x, y, w, h, accent, big_status, sub_status, prog, elapsed_s, detail_lines):
+        d.rectangle([x, y, x + w, y + h], fill=(8, 13, 24))
+        # Subtle grid
+        for gx in range(x, x + w, 56):
+            d.line([(gx, y), (gx, y + h)], fill=(15, 22, 38), width=1)
+        for gy in range(y, y + h, 56):
+            d.line([(x, gy), (x + w, gy)], fill=(15, 22, 38), width=1)
+
+        # Spinner / pulsing dot
+        cx, cy = x + 64, y + 92
+        ang = elapsed_s * 6.0
+        d.arc([cx - 24, cy - 24, cx + 24, cy + 24], start=int(math.degrees(ang)), end=int(math.degrees(ang)) + 250, fill=accent, width=4)
+        d.text((x + 106, y + 66), big_status, fill=TEXT, font=f_sans(26, bold=True))
+        d.text((x + 106, y + 102), sub_status, fill=accent, font=f_mono(17, bold=True))
+
+        # Progress bar
+        bx, by, bw, bh = x + 44, y + 162, w - 88, 22
+        d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=6, fill=(18, 28, 46), outline=BORDER, width=1)
+        fw = max(12, int(bw * max(0.0, min(1.0, prog))))
+        d.rounded_rectangle([bx, by, bx + fw, by + bh], radius=6, fill=accent)
+
+        # Terminal detail log
+        ly = y + 214
+        for dl, dcol in detail_lines:
+            d.text((x + 44, ly), dl, fill=dcol, font=f_mono(16))
+            ly += 28
+
+    def make_race_frame(f):
+        t = min(12.2, f / float(FPS))
+        im = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(im)
+        draw_top_header(
+            d,
+            "1.0x REAL-TIME",
+            "4-Way Split-Screen Race: Same 180-Part Turbofan (1280×720 · Cold Start on Apple M4)",
+            f"CLOCK  {t:05.2f} s",
+            CYAN if t < T_SOLV_PBR else GREEN,
+        )
+
+        # 4 Quadrant positions (each card is 904 x 454: 42px header + 412px content)
+        quads = [
+            (48, 108),   # Q1 Top-Left: solv3d
+            (968, 108),  # Q2 Top-Right: Blender EEVEE GPU
+            (48, 578),   # Q3 Bottom-Left: Blender Cycles CPU
+            (968, 578),  # Q4 Bottom-Right: Blender Cycles Metal GPU
+        ]
+
+        # ---- Q1: solv3d (Metal GPU SDF) ----
+        qx, qy = quads[0]
+        vy = qy + 42
+        if t < 1.15:
+            si = min(5, int((t / 1.15) * 6))
+            im.paste(t_stages[si], (qx, vy))
+            draw_quad_header(d, qx, qy, Q_W, "1. solv3d (Apple Silicon Metal GPU)", f"BUILDING {t:.2f}s", CYAN, BG)
+            draw_pill(d, qx + 16, vy + Q_H - 46, f"STAGE {si+1}/6  ·  180 PARTS  ·  0ms SHADER COMPILE", (8, 16, 30), CYAN, f_mono(14, bold=True))
+        elif t < 2.20:
+            im.paste(t_sheet if t < 1.83 else t_pbr, (qx, vy))
+            tag = f"✓ 6-VIEW DONE {T_SOLV_SHEET:.2f}s" if t < 1.83 else f"✓ PBR DONE {T_SOLV_PBR:.2f}s"
+            draw_quad_header(d, qx, qy, Q_W, "1. solv3d (Apple Silicon Metal GPU)", tag, GREEN, BG)
+            draw_pill(d, qx + 16, vy + Q_H - 46, "2.9× FASTER THAN EEVEE  ·  6-VIEW + PBR + GLB READY", GREEN, BG, f_mono(14, bold=True))
+        else:
+            # Already finished -> live 360° GPU turntable spin while waiting for Blender!
+            o_idx = int((t - 2.20) * 24) % len(v_turbine_q)
+            im.paste(v_turbine_q[o_idx], (qx, vy))
+            draw_quad_header(d, qx, qy, Q_W, "1. solv3d (Apple Silicon Metal GPU)", f"✓ DONE {T_SOLV_SHEET:.2f}s (2.9× vs EEVEE)", GREEN, BG)
+            draw_pill(d, qx + 16, vy + 16, f"FINISHED AT {T_SOLV_SHEET:.2f}s — SPINNING 360° LIVE WHILE BLENDER RENDERS", GREEN, BG, f_mono(14, bold=True))
+            draw_pill(d, qx + 16, vy + Q_H - 44, "OUTPUT: 6-VIEW BLUEPRINT + PBR + WATERTIGHT GLB/STL", (8, 16, 30), CYAN, f_mono(13, bold=True))
+        d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=GREEN if t >= T_SOLV_SHEET else CYAN, width=3)
+
+        # ---- Q2: Blender 5.3.1 EEVEE GPU ----
+        qx, qy = quads[1]
+        vy = qy + 42
+        if t < T_EEVEE:
+            sub = "Booting Blender + building 180 meshes..." if t < 1.14 else "EEVEE Next GPU rasterizing 1280×720..."
+            draw_waiting_box(
+                d, qx, vy, Q_W, Q_H, AMBER,
+                "Blender 5.3.1 — EEVEE GPU",
+                f"{sub}  ({t:.2f}s)",
+                t / T_EEVEE, t,
+                [
+                    ("$ blender --background --factory-startup --engine BLENDER_EEVEE", MUTED),
+                    (f"  Startup + Python bpy mesh build:  1.14 s", TEXT if t >= 1.14 else DIM),
+                    (f"  EEVEE GPU render pass:            {max(0.0, t-1.14):.2f} s / 2.84 s", AMBER if t >= 1.14 else DIM),
+                    ("  Output: single camera view only (no contracts / no 6-view)", DIM),
+                ]
+            )
+            draw_quad_header(d, qx, qy, Q_W, "2. Blender 5.3.1 — EEVEE GPU (Fastest)", f"RUNNING {t:.2f}s", AMBER, BG)
+            d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=AMBER, width=2)
+        else:
+            im.paste(b_eevee, (qx, vy))
+            draw_quad_header(d, qx, qy, Q_W, "2. Blender 5.3.1 — EEVEE GPU (Fastest)", f"DONE {T_EEVEE:.2f}s (2.9× SLOWER)", AMBER, BG)
+            draw_pill(d, qx + 16, vy + Q_H - 44, "SINGLE VIEW ONLY · NO 6-VIEW DIAGNOSTICS · NO CONTRACTS", (10, 14, 24), AMBER, f_mono(13, bold=True))
+            d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=AMBER, width=2)
+
+        # ---- Q3: Blender 5.3.1 Cycles CPU ----
+        qx, qy = quads[2]
+        vy = qy + 42
+        if t < T_CYCLES_CPU:
+            if t < 1.03:
+                sub = f"Booting Blender + building 180 meshes... ({t:.2f}s)"
+                spp = 0
+            else:
+                spp = min(32, int(((t - 1.03) / (T_CYCLES_CPU - 1.03)) * 32) + 1)
+                sub = f"Path tracing Sample {spp}/32 + OIDN denoise... ({t:.2f}s)"
+            draw_waiting_box(
+                d, qx, vy, Q_W, Q_H, ORANGE,
+                "Blender 5.3.1 — Cycles CPU",
+                sub,
+                t / T_CYCLES_CPU, t,
+                [
+                    ("$ blender --background --factory-startup --engine CYCLES (CPU)", MUTED),
+                    (f"  Startup + Python bpy mesh build:  1.03 s", TEXT if t >= 1.03 else DIM),
+                    (f"  Cycles CPU 32 spp + OIDN:         {max(0.0, t-1.03):.2f} s / 9.68 s", ORANGE if t >= 1.03 else DIM),
+                    ("  AI agent loop blocked waiting for single view...", DIM),
+                ]
+            )
+            draw_quad_header(d, qx, qy, Q_W, "3. Blender 5.3.1 — Cycles CPU (32 spp)", f"RENDERING {t:.2f}s", ORANGE, BG)
+            d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=ORANGE, width=2)
+        else:
+            im.paste(b_cycles, (qx, vy))
+            draw_quad_header(d, qx, qy, Q_W, "3. Blender 5.3.1 — Cycles CPU (32 spp)", f"DONE {T_CYCLES_CPU:.2f}s (7.8× SLOWER)", ORANGE, BG)
+            draw_pill(d, qx + 16, vy + Q_H - 44, "7.8× SLOWER THAN solv3d · SINGLE VIEW ONLY", (10, 14, 24), ORANGE, f_mono(13, bold=True))
+            d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=ORANGE, width=2)
+
+        # ---- Q4: Blender 5.3.1 Cycles Metal GPU (Cold) ----
+        qx, qy = quads[3]
+        vy = qy + 42
+        pct = (t / T_CYCLES_GPU) * 100.0
+        draw_waiting_box(
+            d, qx, vy, Q_W, Q_H, RED,
+            "Blender 5.3.1 — Cycles Metal GPU",
+            f"Compiling Metal kernels... {pct:.1f}%  ({t:.2f}s / 243.3s)",
+            t / T_CYCLES_GPU, t,
+            [
+                ("$ blender --background --factory-startup --engine CYCLES (METAL)", MUTED),
+                ("  Clean agent sandbox triggers full Metal kernel recompile!", RED),
+                ("  Measured wall-clock on Apple M4:  243.3 s (~4 min · 176× slower)", RED),
+                ("  solv3d fixed GPU bytecode -> 0 ms shader recompile every run.", CYAN),
+            ]
+        )
+        draw_quad_header(d, qx, qy, Q_W, "4. Blender 5.3.1 — Cycles Metal GPU (Cold)", f"STUCK {t:.2f}s / 243.3s", RED, TEXT)
+        d.rectangle([qx, qy, qx + Q_W, qy + 454], outline=RED, width=2)
+        return im
+
+    crossfade(s1_end, make_race_frame(0), 8)
+    for f in range(367):
+        write_frame(make_race_frame(f))
+    s2_end = make_race_frame(366)
+
+    # =========================================================================
+    # SCENE 3 (21.5s - 27.0s, 165 frames): 1,024-PART O(1) SCALING + INDUSTRIAL HARDWARE
+    # =========================================================================
+    SC_PTS = [(s["parts"], s["solv3d_render_ms"], s["blender_wall_ms"]) for s in bench["scaling"]]
+
+    def make_scaling_frame(f):
+        prog = ease_out(min(1.0, (f + 4) / 48.0))
+        im = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(im)
+        draw_top_header(d, "O(1) SCALING", "16 -> 1,024 Parts: 80.2 ms Flat vs Blender 8,119 ms (101.2× Faster)", "101.2× AT 1,024 PARTS", CYAN)
+
+        # Left chart card
+        cx, cy, cw, ch = 48, 114, 1044, 914
+        d.rounded_rectangle([cx, cy, cx + cw, cy + ch], radius=14, fill=PANEL, outline=BORDER, width=2)
+        d.text((cx + 34, cy + 28), "REAL INDUSTRIAL SCALING BENCHMARK (APPLE M4)", fill=CYAN, font=f_mono(16, bold=True))
+        d.text((cx + 34, cy + 56), "Same N-part bevel-cut array: solv3d (incl. PBR render) vs Blender (build + GLB only)", fill=MUTED, font=f_sans(19))
+
+        # Plot region
+        px0, py0, px1, py1 = cx + 116, cy + 124, cx + cw - 48, cy + 638
+        d.rectangle([px0, py0, px1, py1], fill=(8, 13, 24), outline=BORDER, width=1)
+        for v in [0, 2000, 4000, 6000, 8000]:
+            gy = int(py1 - (v / 8800.0) * (py1 - py0))
+            d.line([(px0, gy), (px1, gy)], fill=(20, 30, 50), width=1)
+            d.text((px0 - 92, gy - 10), f"{v:,} ms", fill=DIM, font=f_mono(14))
+
+        xs = [px0 + 60, px0 + 310, px0 + 570, px1 - 60]
+        bl_pts = [(xs[i], int(py1 - (SC_PTS[i][2] / 8800.0) * (py1 - py0))) for i in range(4)]
+        s3_pts = [(xs[i], int(py1 - (SC_PTS[i][1] / 8800.0) * (py1 - py0))) for i in range(4)]
+
+        # Draw animated polyline
+        def draw_anim_line(pts, col, width):
+            segs = 3.0 * prog
+            for i in range(3):
+                if segs <= i:
+                    break
+                frac = min(1.0, segs - i)
+                x0, y0 = pts[i]
+                x1, y1 = pts[i + 1]
+                xe = int(x0 + (x1 - x0) * frac)
+                ye = int(y0 + (y1 - y0) * frac)
+                d.line([(x0, y0), (xe, ye)], fill=col, width=width)
+
+        draw_anim_line(bl_pts, RED, 5)
+        draw_anim_line(s3_pts, CYAN, 5)
+
+        for i, (n_parts, s_ms, b_ms) in enumerate(SC_PTS):
+            d.text((xs[i] - 32, py1 + 14), f"{n_parts:,} parts", fill=MUTED, font=f_mono(15, bold=True))
+            if prog >= i / 3.0 - 0.05:
+                bx, by = bl_pts[i]
+                sx, sy = s3_pts[i]
+                d.ellipse([bx - 8, by - 8, bx + 8, by + 8], fill=RED, outline=TEXT, width=2)
+                d.ellipse([sx - 8, sy - 8, sx + 8, sy + 8], fill=CYAN, outline=BG, width=2)
+                # Red label
+                bl_lbl = f"{b_ms:,.0f} ms"
+                d.text((bx - (88 if i == 3 else 36), by - 38), bl_lbl, fill=RED, font=f_mono(17, bold=True))
+                # Cyan label positioned with zero overlap on red dots
+                if i in (0, 1):
+                    d.text((sx + 16, sy - 20), f"{s_ms:.0f} ms", fill=CYAN, font=f_mono(15, bold=True))
+                else:
+                    d.text((sx - (62 if i == 3 else 30), sy - 34), f"{s_ms:.0f} ms", fill=CYAN, font=f_mono(16, bold=True))
+
+        # Big callout badge inside chart
+        if prog > 0.78:
+            d.rounded_rectangle([px0 + 36, py0 + 30, px0 + 478, py0 + 188], radius=12, fill=(11, 20, 38), outline=CYAN, width=2)
+            d.text((px0 + 58, py0 + 44), "101.2× FASTER", fill=CYAN, font=f_black(46))
+            d.text((px0 + 58, py0 + 108), "AT 1,024 PARTS (80.2 ms vs 8,118.8 ms)", fill=TEXT, font=f_mono(16, bold=True))
+            d.text((px0 + 58, py0 + 138), "O(1) GPU spatial folding — zero mesh explosion", fill=MUTED, font=f_sans(17))
+
+        # Bottom inset showing actual 1,024-part render + explanation
+        ix, iy = cx + 34, cy + 706
+        im.paste(scale_1024, (ix, iy))
+        d.rectangle([ix, iy, ix + 260, iy + 160], outline=CYAN, width=2)
+        draw_pill(d, ix + 8, iy + 8, "1,024 PARTS · 80.2 ms", (8, 16, 30), CYAN, f_mono(12, bold=True), px=8, py=3)
+        d.text((ix + 286, iy + 10), "Why AI Agents Stop Hitting a Wall", fill=TEXT, font=f_sans(25, bold=True))
+        d.text((ix + 286, iy + 52), "• Blender/OpenSCAD duplicate geometry in memory -> O(N) blow-up.", fill=MUTED, font=f_sans(19))
+        d.text((ix + 286, iy + 86), "• solv3d folds space directly on Apple M4 Metal GPU -> flat O(1).", fill=CYAN, font=f_sans(19, bold=True))
+        d.text((ix + 286, iy + 120), "• Ideal for robot cells, PCB arrays, heat sinks & warehouse sims.", fill=MUTED, font=f_sans(19))
+
+        # Right column: 2 practical industrial 360° hardware cards (NO megacity!)
+        rx = 1116
+        # Card 1: Autonomous Robot Smart Factory
+        fr1 = v_factory[int(f * 0.65) % len(v_factory)]
+        im.paste(fr1, (rx, 114))
+        d.rectangle([rx, 114, rx + 756, 114 + 384], outline=BORDER_HI, width=2)
+        draw_pill(d, rx + 16, 130, "PHYSICAL AI FACTORY CELL  ·  6-VIEW 294 ms", (8, 16, 30), CYAN, f_mono(14, bold=True))
+        d.rectangle([rx, 498, rx + 756, 560], fill=PANEL, outline=BORDER, width=1)
+        d.text((rx + 18, 515), "Autonomous Multi-Robot Assembly Line  (Conveyors + AGVs + Gantry)", fill=TEXT, font=f_sans(20, bold=True))
+
+        # Card 2: LiDAR + Stereo Sensor Mount
+        fr2 = v_sensor[int(f * 0.65) % len(v_sensor)]
+        im.paste(fr2, (rx, 582))
+        d.rectangle([rx, 582, rx + 756, 582 + 384], outline=BORDER_HI, width=2)
+        draw_pill(d, rx + 16, 598, "ROBOTICS HARDWARE CAD  ·  6-VIEW 38 ms", (8, 16, 30), GREEN, f_mono(14, bold=True))
+        d.rectangle([rx, 966, rx + 756, 1028], fill=PANEL, outline=BORDER, width=1)
+        d.text((rx + 18, 983), "LiDAR + Stereo Camera Mount  (Watertight STL + URDF Ready)", fill=TEXT, font=f_sans(20, bold=True))
+        return im
+
+    crossfade(s2_end, make_scaling_frame(0), 8)
+    for f in range(157):
+        write_frame(make_scaling_frame(f))
+    s3_end = make_scaling_frame(156)
+
+    # =========================================================================
+    # SCENE 4 (27.0s - 31.5s, 135 frames): LIVE MUJOCO 4.2.0 DROP TEST
+    # =========================================================================
+    def make_mujoco_frame(f):
+        im = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(im)
+        draw_top_header(d, "SIM2REAL PROOF", "Real MuJoCo 4.2.0 Physics Drop Test: 16 / 16 (100%) Upright Landing", "0.051° MAX TILT", GREEN)
+
+        mx, my = 48, 118
+        mfr = v_mujoco[min(len(v_mujoco) - 1, int(f * len(v_mujoco) / 135))]
+        im.paste(mfr, (mx, my))
+        d.rectangle([mx, my, mx + 1220, my + 686], outline=GREEN, width=3)
+        draw_pill(d, mx + 20, my + 20, "LIVE MUJOCO 4.2.0 RIGID-BODY SIMULATION", (8, 16, 30), GREEN, f_mono(15, bold=True))
+
+        # Bottom caption bar under MuJoCo video
+        d.rounded_rectangle([mx, my + 706, mx + 1220, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
+        d.text((mx + 26, my + 728), "$ solv3d dataset --count 16 --out-dir out/mugs grasp_mug_factory.s3d", fill=CYAN, font=f_mono(17, bold=True))
+        d.text((mx + 26, my + 766), "Exports watertight STL + GLB + exact voxel-integrated mass/CoM/inertia -> MuJoCo MJCF & ROS2/Isaac Lab URDF.", fill=TEXT, font=f_sans(20))
+        d.text((mx + 26, my + 802), "Rattle-style ensures{} contracts automatically reject unstable or thin-walled candidates BEFORE simulation.", fill=MUTED, font=f_sans(19))
+        d.text((mx + 26, my + 840), "Zero exploded meshes. Zero tipped-over grasping assets. Ready for RL training at 37 assets/sec.", fill=GREEN, font=f_sans(19, bold=True))
+
+        # Right telemetry panel
+        tx, tw = 1296, 576
+        d.rounded_rectangle([tx, my, tx + tw, 1028], radius=14, fill=PANEL, outline=BORDER, width=2)
+        d.text((tx + 32, my + 28), "VERIFIED MUJOCO 4.2 METRICS", fill=CYAN, font=f_mono(16, bold=True))
+        cards = [
+            ("16 / 16", "100% Upright Drop Pass", "Zero tip-overs or mesh explosions", GREEN),
+            ("0.051°", "Max Post-Drop Tilt", "Voxel-integrated exact CoM & inertia", CYAN),
+            ("1.28 s", "32 Full Sim Assets", "16 mugs (861ms) + 16 bottles (423ms)", TEXT),
+            ("8 Rejected", "Auto-Filtered Pre-Sim", "Blocked by ensures{ min_wall, upright }", AMBER),
+        ]
+        cy = my + 84
+        for val, t1, t2, col in cards:
+            d.rounded_rectangle([tx + 28, cy, tx + tw - 28, cy + 182], radius=10, fill=PANEL2, outline=BORDER_HI, width=1)
+            d.text((tx + 50, cy + 18), val, fill=col, font=f_black(50))
+            d.text((tx + 50, cy + 90), t1, fill=TEXT, font=f_sans(22, bold=True))
+            d.text((tx + 50, cy + 124), t2, fill=MUTED, font=f_sans(17))
+            cy += 204
+        return im
+
+    crossfade(s3_end, make_mujoco_frame(0), 8)
+    for f in range(135):
+        write_frame(make_mujoco_frame(f))
+    s4_end = make_mujoco_frame(134)
+
+    # =========================================================================
+    # SCENE 5 (31.5s - 34.3s, 84 frames): PUNCHY DARK GLOBAL OUTRO CTA
+    # =========================================================================
+    outro = Image.new("RGB", (W, H), BG)
+    od = ImageDraw.Draw(outro)
+    # Subtle radial glow lines
+    for gx in range(0, W, 80):
+        od.line([(gx, 0), (gx, H)], fill=(12, 19, 34), width=1)
+    for gy in range(0, H, 80):
+        od.line([(0, gy), (W, gy)], fill=(12, 19, 34), width=1)
+
+    # Center card
+    od.rounded_rectangle([180, 148, W - 180, H - 148], radius=22, fill=PANEL, outline=CYAN, width=3)
+    # Centered wordmark
+    w1 = od.textlength("solv", font=f_black(112))
+    w2 = od.textlength("3d", font=f_black(112))
+    sx = (W - (w1 + w2)) // 2
+    od.text((sx, 224), "solv", fill=TEXT, font=f_black(112))
+    od.text((sx + w1, 224), "3d", fill=CYAN, font=f_black(112))
+
+    sub1 = "GPU-Native, Contract-Verified 3D Engine for AI Agents & Physical AI"
+    sw1 = od.textlength(sub1, font=f_sans(34, bold=True))
+    od.text(((W - sw1) // 2, 376), sub1, fill=TEXT, font=f_sans(34, bold=True))
+
+    sub2 = "Built from scratch in Swift + Apple Silicon Metal. Zero external dependencies."
+    sw2 = od.textlength(sub2, font=f_sans(24))
+    od.text(((W - sw2) // 2, 434), sub2, fill=MUTED, font=f_sans(24))
+
+    # 4 feature pills centered
+    pills = [
+        ("926 KB Single Binary", (16, 36, 62), CYAN),
+        ("101× Faster at 1,024 Parts", (14, 48, 42), GREEN),
+        ("Built-in MCP + solve() + ensures{}", (26, 32, 62), PURPLE),
+        ("GLB · STL · URDF · MuJoCo MJCF", (46, 34, 18), AMBER),
+    ]
+    pf = f_mono(19, bold=True)
+    total_pw = sum(od.textlength(t, font=pf) + 44 for t, _, _ in pills) + 18 * 3
+    px = (W - total_pw) // 2
+    for txt, pbg, pfg in pills:
+        px = draw_pill(od, int(px), 524, txt, pbg, pfg, pf, px=22, py=12, radius=10) + 18
+
+    # GitHub CTA pill
+    cta = "github.com/IsseiKuwatani/solv3d   ·   MIT Open Source"
+    cw = od.textlength(cta, font=f_mono(28, bold=True))
+    draw_pill(od, int((W - cw - 80) // 2), 656, cta, CYAN, BG, f_mono(28, bold=True), px=40, py=18, radius=14)
+
+    foot = "Reproduce all Apple M4 benchmarks (incl. Blender 5.3.1 EEVEE & Cycles) with 1 command."
+    fw = od.textlength(foot, font=f_sans(20))
+    od.text(((W - fw) // 2, 774), foot, fill=MUTED, font=f_sans(20))
+
+    crossfade(s4_end, outro, 10)
+    for _ in range(74):
+        write_frame(outro)
+
+    proc.stdin.close()
+    proc.wait()
+    assert proc.returncode == 0
+    print(f"Global dark launch reel rendered: {OUT_MP4}")
+
+
+if __name__ == "__main__":
+    main()
