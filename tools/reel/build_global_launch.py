@@ -756,13 +756,17 @@ def main():
         px = draw_pill(od, int(px), 524, txt, pbg, pfg, pf, px=22, py=12, radius=10) + 18
 
     # GitHub CTA pill
-    cta = "github.com/IsseiKuwatani/solv3d   ·   MIT Open Source"
-    cw = od.textlength(cta, font=f_mono(28, bold=True))
-    draw_pill(od, int((W - cw - 80) // 2), 656, cta, CYAN, BG, f_mono(28, bold=True), px=40, py=18, radius=14)
+    cta = "github.com/physical-ai-topics/solv3d   ·   MIT Open Source"
+    cw = od.textlength(cta, font=f_mono(26, bold=True))
+    draw_pill(od, int((W - cw - 72) // 2), 642, cta, CYAN, BG, f_mono(26, bold=True), px=36, py=17, radius=14)
+
+    credit = "Created by Issei Kuwatani (inovie.inc)  ·  physical-ai.media"
+    crw = od.textlength(credit, font=f_sans(24, bold=True))
+    od.text(((W - crw) // 2, 742), credit, fill=TEXT, font=f_sans(24, bold=True))
 
     foot = "Reproduce all Apple M4 benchmarks (incl. Blender 5.3.1 EEVEE & Cycles) with 1 command."
-    fw = od.textlength(foot, font=f_sans(20))
-    od.text(((W - fw) // 2, 774), foot, fill=MUTED, font=f_sans(20))
+    fw = od.textlength(foot, font=f_sans(19))
+    od.text(((W - fw) // 2, 792), foot, fill=MUTED, font=f_sans(19))
 
     crossfade(s4_end, outro, 10)
     for _ in range(74):

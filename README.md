@@ -1,6 +1,8 @@
 # solv3d
 
-**GPU-native, Constraint-First 3D Modeling Engine with Auto-Optimization (`solve`) and Rattle-Style Contracts (`ensures`) for AI Agents.**
+**GPU-native, Constraint-First 3D Modeling Engine with Auto-Optimization (`solve`), Kinematic Motion Verification (`animate --verify`), and Rattle-Style Contracts (`ensures`) for AI Agents & Physical AI.**
+
+*Created by **Issei Kuwatani** (**inovie.inc**) · [PHYSICAL AI TOPICS (`physical-ai.media`)](https://physical-ai.media/)*
 
 > One **941 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
 >
@@ -117,7 +119,7 @@ ensures {
 ## Quick Start (macOS Apple Silicon)
 
 ```sh
-git clone https://github.com/IsseiKuwatani/solv3d.git
+git clone https://github.com/physical-ai-topics/solv3d.git
 cd solv3d
 swift build -c release
 
@@ -169,6 +171,8 @@ Exposed MCP tools: `spec`, `eval`, `diagnose`, `render`, `variants`.
 - [Industry Use Case 1: Physical AI & Robotics Hardware Prototyping (JP)](docs/articles/02_industry_physical_ai_robotics.md)
 - [Industry Use Case 2: Manufacturing Jigs, 3D Printing & Rapid Product Design (JP)](docs/articles/03_industry_manufacturing_3dprint_ec.md)
 
-## License
+## Author & License
 
-MIT. See [LICENSE](LICENSE).
+- **Author:** Issei Kuwatani (**inovie.inc**) — [physical-ai.media](https://physical-ai.media/)
+- **Repository:** [github.com/physical-ai-topics/solv3d](https://github.com/physical-ai-topics/solv3d)
+- **License:** MIT. See [LICENSE](LICENSE).

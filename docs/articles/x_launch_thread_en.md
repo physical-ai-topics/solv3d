@@ -7,7 +7,7 @@
 
 ## Option A — Quote-RT of `@bndrw88` (Attach `docs/media/solv3d_global_launch.mp4`)
 
-Loved `@bndrw88`'s `bob` so much I pushed the idea further for Apple Silicon Metal + Physical AI — built **solv3d** from scratch in Swift (941 KB, zero deps, MIT):
+Loved `@bndrw88`'s `bob` so much I pushed the idea further for Apple Silicon Metal + Physical AI — built **solv3d** from scratch in Swift (941 KB, zero deps, MIT) at **inovie.inc** / `physical-ai.media`:
 
 • **Constraint-first DSL** + built-in `solve()` optimizer + Rattle-style `ensures{}` contracts
 • **1.38s** 6-view diagnostic sheet vs Blender **EEVEE GPU (4.02s)**, **Cycles CPU (10.74s)** & **Cycles Metal GPU (243.3s cold)**
@@ -46,4 +46,6 @@ Why this matters for AI agents & Physical AI:
 941 KB single binary. Zero external dependencies. Built-in MCP server (`mcp/solv3d-mcp.py`). Interactive browser Metal studio (`solv3d serve`). MIT licensed.
 
 Reproduce all Apple M4 benchmarks (including Blender 5.3.1 EEVEE & Cycles) + MuJoCo pick-and-place with 1 command:
-https://github.com/IsseiKuwatani/solv3d
+https://github.com/physical-ai-topics/solv3d
+
+Built by Issei Kuwatani (inovie.inc) · https://physical-ai.media/

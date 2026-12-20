@@ -38,7 +38,7 @@ AIエージェント専用の「目」として、1回のGPUパス（24〜63ms�
 契約ゲートで不良品を弾くため、本家 MuJoCo 4.2.0 落下テストで 32/32 = 100% 転倒ゼロ（最大傾き 0.064°）。
 
 GitHub（MITライセンス・CLI / MCP / ライブビューア込み）：
-https://github.com/IsseiKuwatani/solv3d
+https://github.com/physical-ai-topics/solv3d
 
 ---
 
@@ -63,4 +63,4 @@ solv3d shifts the architecture:
 
 ### 3/3
 Open-source (MIT) with CLI, zero-dependency MCP server, `SKILL.md`, and live Metal studio viewer.
-Repo: https://github.com/IsseiKuwatani/solv3d
+Repo: https://github.com/physical-ai-topics/solv3d

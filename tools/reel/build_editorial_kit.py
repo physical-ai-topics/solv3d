@@ -426,8 +426,9 @@ def render_slide_6_outro(im_factory):
         by += 48
 
     # Pill button (.button style)
-    draw.rounded_rectangle([84, 792, 620, 858], radius=33, fill=C_ACCENT)
-    draw.text((126, 811), "github.com/IsseiKuwatani/solv3d", fill=C_WHITE, font=font_arial(24, bold=True))
+    draw.rounded_rectangle([84, 772, 718, 838], radius=33, fill=C_ACCENT)
+    draw.text((126, 791), "github.com/physical-ai-topics/solv3d", fill=C_WHITE, font=font_arial(24, bold=True))
+    draw.text((88, 862), "Created by Issei Kuwatani (inovie.inc)  ·  https://physical-ai.media/", fill=C_INK, font=font_arial(21, bold=True))
 
     draw_slide_footer(draw, 6, dark=False)
     return img
