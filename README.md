@@ -4,7 +4,7 @@
 
 > One **926 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
 >
-> **Launch Demo Reel (1920×1080 30fps)**: [`docs/media/solv3d_launch_reel.mp4`](docs/media/solv3d_launch_reel.mp4) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4) · **X Thread Draft**: [`docs/articles/x_launch_thread.md`](docs/articles/x_launch_thread.md)
+> **1.0x Real-Time Race (`solv3d` 1.11s vs Blender 5.3.1 12.41s)**: [`docs/media/solv3d_vs_blender_race.mp4`](docs/media/solv3d_vs_blender_race.mp4) · **Full Launch Reel**: [`docs/media/solv3d_launch_reel.mp4`](docs/media/solv3d_launch_reel.mp4) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
