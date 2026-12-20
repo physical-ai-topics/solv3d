@@ -8,11 +8,12 @@
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
 
-### Same-Machine Head-to-Head on Apple M4 (`solv3d` vs Blender 5.3.1 vs Python `manifold3d`)
+### Same-Machine Head-to-Head on Apple M4 (`solv3d` vs Blender 5.3.1 EEVEE / Cycles / Metal GPU & 1,024-Part Scaling)
 
+![Fair Benchmark & O(1) Scaling Chart](docs/images/fair_benchmark_and_scaling.png)
 ![Same-Machine Head-to-Head Benchmark](docs/images/head_to_head_chart.png)
 
-> Run `python3 bench/head_to_head.py` to reproduce on your own Mac.
+> Run `python3 bench/run_fair_and_scaling.py` or `python3 bench/head_to_head.py` to reproduce on your own Mac.
 
 | Turbofan Jet Engine Cutaway | Autonomous Robot Gigafactory | Procedural Megacity Skyline |
 |---|---|---|

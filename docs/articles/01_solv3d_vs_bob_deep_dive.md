@@ -146,6 +146,21 @@ SDF 3D グリッド評価を Metal GPU のコンピュートシェーダーで�
 
 > **ポイント**：`solv3d` は **物理診断＋`ensures`契約検証＋滑らかフィレットを全部込み** で Python `manifold3d` とほぼ同等の 93.6ms、Blender 5.3.1 比で **モデリング 7.6 倍速・レンダリング 5.3 倍速（6面診断シート比較では 18.9 倍速）** を同マシン実測で叩き出しました。
 
+### 5-1b. 「1個ずつ組む vs 空間ルール」16→1,024パーツ スケーリング ＆ Blender 本気GPU対決
+
+「Blender を CPU Cycles ではなく最速の GPU モード（EEVEE / Cycles Metal GPU）にしたらどうなるか？」「部品数が 1,000 個を超えたらどうなるか？」まで、完全に手加減なしで同マシン Apple M4 上で実測しました（再現：`bench/run_fair_and_scaling.py`）。
+
+![Fair Benchmark and 16 to 1024 Parts Scaling](../images/fair_benchmark_and_scaling.png)
+
+1. **16 → 100 → 400 → 1,024 パーツ スケーリング対決**：
+   - **`solv3d`（800×600 PBR 描画込み）**：`123ms` → `81ms` → `80ms` → **`80.2 ms`（1,024個でも完全にフラットな $O(1)$！）**
+   - **Blender 5.3.1（描画なし・構築＋GLB出力のみ）**：`710ms` → `645ms` → `1,551ms` → **`8,119 ms`（1,024個で `solv3d` の 101.2倍遅い！）**
+2. **180部品ジェットタービン（1280×720）Blender 本気GPU対決**：
+   - `solv3d` 6面診断シート：**`1.38 s`** / 1280×720 PBR (2xMSAA)：**`1.83 s`** / (4xMSAA)：**`2.65 s`**
+   - Blender 5.3.1 **EEVEE GPU（Blender最速モード）**：**`4.02 s`**（`solv3d` の **2.2〜2.9倍遅い**）
+   - Blender 5.3.1 **Cycles CPU (32spp + OIDN)**：**`10.74 s`**（**5.9〜7.8倍遅い**）
+   - Blender 5.3.1 **Cycles Metal GPU（クリーン起動）**：**`243.3 s`（約4分）** — `--factory-startup` のようなクリーンなエージェント環境では Metal カーネル再コンパイルが走って数分停止します（`solv3d` は固定バイトコード GPU SDF のため常に `22 ms` で初期化完了）。
+
 ### 5-2. 全5モデル・工程別ベンチマーク（Apple M4）
 
 全 5 モデルについて、リリースビルド（**834 KB**）で各 3 回計測した中央値です。

@@ -1,0 +1,55 @@
+{
+  "machine": "Apple M4 (macOS 26.2 ARM64)",
+  "solv3d": {
+    "sheet_6view": {
+      "total_wall_s": 1.378
+    },
+    "pbr_1280x720_spp2": {
+      "total_wall_s": 1.83
+    },
+    "pbr_1280x720_spp4": {
+      "total_wall_s": 2.653
+    }
+  },
+  "blender_cycles_metal_gpu": {
+    "total_wall_s": 243.348,
+    "startup_plus_model_s": 13.452,
+    "render_only_s": 229.659
+  },
+  "blender_eevee_gpu": {
+    "total_wall_s": 4.024,
+    "startup_plus_model_s": 1.136,
+    "render_only_s": 2.842
+  },
+  "blender_cycles_cpu": {
+    "total_wall_s": 10.743,
+    "startup_plus_model_s": 1.028,
+    "render_only_s": 9.678
+  },
+  "scaling": [
+    {
+      "parts": 16,
+      "solv3d_render_ms": 123.1,
+      "blender_wall_ms": 709.5,
+      "blender_build_only_ms": 3.3
+    },
+    {
+      "parts": 100,
+      "solv3d_render_ms": 80.8,
+      "blender_wall_ms": 644.8,
+      "blender_build_only_ms": 60.0
+    },
+    {
+      "parts": 400,
+      "solv3d_render_ms": 79.9,
+      "blender_wall_ms": 1551.1,
+      "blender_build_only_ms": 825.5
+    },
+    {
+      "parts": 1024,
+      "solv3d_render_ms": 80.2,
+      "blender_wall_ms": 8118.8,
+      "blender_build_only_ms": 7073.6
+    }
+  ]
+}
