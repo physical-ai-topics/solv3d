@@ -1,32 +1,32 @@
-// Complex Industrial 6-DOF Robot Arm — Coaxial Exploded Internal Assembly + Live 6-DOF Kinematics
+// Complex Industrial 6-DOF Robot Arm — Coaxial Exploded Internal Assembly + Full 3D 6-DOF Sweep
 // Driven continuously by `param t` in [0.0, 1.0]:
-//   t = 0.00 -> 0.58 : Staggered smooth exploded-to-assembled glide from internal actuator core
-//                      (18 copper stator coils, 36-tooth brass flexspline, 20 cross-roller bearings,
-//                       12 M5 cap screws, shoulder harmonic drum, twin truss + parallel ball-screw
-//                       actuator, elbow harmonic drive, ribbed forearm, 3-axis differential bevel
-//                       wrist, and skeletal CNC parallel gripper) + macro-to-wide cinematic camera!
-//   t = 0.58 -> 1.00 : Smooth continuous 6-DOF kinematic articulation (shoulder, elbow, wrist, jaws)
+//   t = 0.00 -> 0.48 : Staggered smooth coaxial exploded-to-assembled glide from internal actuator core
+//                      + macro-to-wide cinematic camera pullback
+//   t = 0.48 -> 1.00 : Bold 3D 6-DOF industrial maneuver:
+//                      Axis 1 (Base Turret Yaw):  -45 deg -> +42 deg -> 0 deg (full 3D sweep!)
+//                      Axis 2 (Shoulder Pitch):   -26 deg -> +34 deg -> -18 deg
+//                      Axis 3 (Elbow Pitch):      106 deg -> 40 deg -> 92 deg
+//                      Axis 4-6 (Bevel Wrist + Jaws): 360 deg spin + precision clamp
 //
 // Palette: Matte Forged Graphite / Aerospace Titanium / Raw CNC Aluminum / Copper Stator / Machined Brass
 
-param t = 0.62 in [0.0, 1.0]
+param t = 0.55 in [0.0, 1.0]
 
 // Staggered S-curve assembly progress (1.0 = exploded, 0.0 = seated home)
-ex_base   = 1.0 - smoothstep(0.02, 0.28, t)
-ex_sh     = 1.0 - smoothstep(0.14, 0.40, t)
-ex_arm    = 1.0 - smoothstep(0.24, 0.48, t)
-ex_wrist  = 1.0 - smoothstep(0.34, 0.58, t)
+ex_base   = 1.0 - smoothstep(0.01, 0.22, t)
+ex_sh     = 1.0 - smoothstep(0.10, 0.32, t)
+ex_arm    = 1.0 - smoothstep(0.18, 0.40, t)
+ex_wrist  = 1.0 - smoothstep(0.28, 0.48, t)
 
-// Continuous 6-DOF kinematic motion after assembly locks home (t = 0.58 -> 1.00)
-kin_u        = smoothstep(0.58, 1.00, t)
-kin_wave     = sin(kin_u * 360.0)
-kin_half     = sin(kin_u * 180.0)
-shoulder_deg = -22.0 + 30.0 * kin_half
-elbow_deg    =  94.0 - 28.0 * kin_half + 12.0 * kin_wave
-wrist_roll   =  kin_u * 180.0
-jaw_gap      =  26mm - 14mm * smoothstep(0.66, 0.80, t) + 14mm * smoothstep(0.86, 0.98, t)
+// Bold continuous 3D 6-DOF industrial maneuver (t = 0.48 -> 1.00)
+kin_u        = smoothstep(0.48, 1.00, t)
+yaw_deg      = -46.0 * sin(kin_u * 360.0) + 18.0 * sin(kin_u * 180.0)
+shoulder_deg = -24.0 + 54.0 * sin(kin_u * 180.0) - 10.0 * sin(kin_u * 360.0)
+elbow_deg    = 102.0 - 52.0 * sin(kin_u * 180.0) + 16.0 * sin(kin_u * 360.0)
+wrist_roll   = kin_u * 360.0
+jaw_gap      = 28mm - 16mm * smoothstep(0.58, 0.72, t) + 16mm * smoothstep(0.84, 0.96, t)
 
-// World kinematics in XZ plane
+// World kinematics in turret XZ plane (then entire upper turret yaws around Z by yaw_deg!)
 base_h  = 112mm
 l1      = 225mm
 l2      = 195mm
@@ -37,7 +37,7 @@ wrist_x = elbow_x + sin(fa_deg) * l2
 wrist_z = elbow_z + cos(fa_deg) * l2
 
 // =====================================================================
-// 1. CAST-IRON BASE PEDESTAL + 8 ANCHOR BOLTS + CUTAWAY HARMONIC BAY
+// 1. STATIONARY CAST-IRON BASE PEDESTAL + 8 ANCHOR BOLTS + CUTAWAY BAY
 // =====================================================================
 _base_bolts = cyl(r=5mm, h=28mm) | at(82mm, 0, 14mm) | radial(8)
 _base_plate = cyl(r=96mm, h=18mm, round=2.5mm) | z0(0) | cut(_base_bolts)
@@ -50,33 +50,35 @@ base_housing = (_base_plate | add(_base_flange_ribs) | add(_base_ring))
              | mat("dark_metal", color=(0.14, 0.16, 0.19), metallic=0.76, roughness=0.38)
 
 // =====================================================================
-// 2. INTERNAL BASE HARMONIC ACTUATOR STACK (Coaxial Z-axis explosion!)
+// 2. INTERNAL BASE HARMONIC ACTUATOR STACK
 // =====================================================================
-// Layer 2A: 18 Radial Copper Brushless Stator Coils + Laminated Core Ring
-_stator_ring = cyl(r=52mm, h=22mm, round=1mm) | at(0, 0, 38mm) | cut(cyl(r=45mm, h=30mm) | at(0, 0, 38mm))
+// Stationary 18 Radial Copper Brushless Stator Coils + Laminated Core Ring
+_stator_ring  = cyl(r=52mm, h=22mm, round=1mm) | at(0, 0, 38mm) | cut(cyl(r=45mm, h=30mm) | at(0, 0, 38mm))
 _stator_coils = box(12mm, 7.5mm, 24mm, round=1.4mm) | at(42mm, 0, 38mm) | radial(18)
 base_stator = (_stator_coils | add(_stator_ring))
             | at(0, 0, ex_base * 48mm)
             | mat("copper", color=(0.76, 0.39, 0.21), metallic=0.88, roughness=0.26)
 
-// Layer 2B: 36-Tooth Machined Brass Harmonic Flexspline Cup + Wave Generator Cam
-_tooth = box(5.2mm, 3.0mm, 16mm, round=0.4mm) | at(32.5mm, 0, 56mm) | radial(36)
+// Rotating 36-Tooth Brass Harmonic Flexspline + Wave Cam (rotates with yaw_deg!)
+_tooth    = box(5.2mm, 3.0mm, 16mm, round=0.4mm) | at(32.5mm, 0, 56mm) | radial(36)
 _flex_cup = cyl(r=31.5mm, h=16mm, round=1mm) | at(0, 0, 56mm) | cut(cyl(r=24mm, h=24mm) | at(0, 0, 56mm))
 _wave_cam = box(36mm, 22mm, 12mm, round=8mm) | at(0, 0, 56mm)
 base_gear = (_flex_cup | add(_tooth) | add(_wave_cam))
+          | rot(0, 0, yaw_deg)
           | at(0, 0, ex_base * 98mm)
           | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
 
-// Layer 2C: 20 Cross-Roller Steel Bearing Spheres + Precision Inner Shaft + 12 M5 Socket Screws
-_balls = sphere(r=4.2mm) | at(48mm, 0, 69mm) | radial(20)
-_shaft = cyl(r=18mm, h=62mm, round=2mm) | z0(20mm)
+// Rotating 20 Cross-Roller Steel Bearings + Main Shaft + 12 M5 Socket Screws
+_balls      = sphere(r=4.2mm) | at(48mm, 0, 69mm) | radial(20)
+_shaft      = cyl(r=18mm, h=62mm, round=2mm) | z0(20mm)
 _cap_screws = cyl(r=2.8mm, h=10mm, round=0.6mm) | at(52mm, 0, 88mm) | radial(12)
 base_bearings = (_balls | add(_shaft) | add(_cap_screws))
+              | rot(0, 0, yaw_deg)
               | at(0, 0, ex_base * 142mm)
               | mat("steel", color=(0.82, 0.85, 0.89), metallic=0.94, roughness=0.18)
 
 // =====================================================================
-// 3. TITANIUM SHOULDER YOKE + CUTAWAY PITCH ACTUATOR DRUM + INTERNALS
+// 3. TITANIUM SHOULDER YOKE + CUTAWAY PITCH DRUM (Yaws in 3D!)
 // =====================================================================
 _tcap   = cyl(r=60mm, h=16mm, round=2.5mm) | z0(72mm)
 _yoke_l = box(58mm, 16mm, 62mm, round=4mm) | at(0, -42mm, 110mm)
@@ -85,18 +87,20 @@ _sdrum  = cyl(r=40mm, h=66mm, round=3.5mm) | rot(90, 0, 0) | at(0, 0, base_h)
           | cut(box(52mm, 36mm, 52mm) | at(22mm, -28mm, base_h))
 shoulder_body = (_tcap | add(_yoke_l) | add(_yoke_r) | add(_sdrum))
               | at(0, 0, ex_sh * 78mm)
+              | rot(0, 0, yaw_deg)
               | mat("titanium", color=(0.44, 0.47, 0.52), metallic=0.85, roughness=0.28)
 
-// Shoulder internal copper coils + brass harmonic gear sliding in along -Y axis!
 shoulder_stator = (box(8.5mm, 6mm, 18mm, round=1mm) | at(27mm, 0, 0) | radial(14))
                 | rot(90, 0, 0) | at(0, -14mm - ex_sh * 54mm, base_h + ex_sh * 78mm)
+                | rot(0, 0, yaw_deg)
                 | mat("copper", color=(0.76, 0.39, 0.21), metallic=0.88, roughness=0.26)
 shoulder_gear   = (cyl(r=19mm, h=14mm, round=1mm) | add(box(4mm, 2.5mm, 14mm) | at(19.5mm, 0, 0) | radial(24)))
                 | rot(90, 0, 0) | at(0, -24mm - ex_sh * 96mm, base_h + ex_sh * 78mm)
+                | rot(0, 0, yaw_deg)
                 | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
 
 // =====================================================================
-// 4. LOWER ARM: MACHINED TWIN TRUSS + PARALLEL BALL-SCREW ACTUATOR CYLINDER
+// 4. LOWER ARM: MACHINED TWIN TRUSS + PARALLEL BALL-SCREW ACTUATOR
 // =====================================================================
 _arm1_beam = box(48mm, 60mm, l1, round=5mm) | at(0, 0, l1 * 0.5)
            | cut(box(26mm, 74mm, 34mm, round=4mm) | at(0, 0, 56mm))
@@ -105,15 +109,14 @@ _arm1_beam = box(48mm, 60mm, l1, round=5mm) | at(0, 0, l1 * 0.5)
            | cut(box(26mm, 74mm, 26mm, round=4mm) | at(0, 0, 188mm))
            | cut(box(60mm, 32mm, l1 - 56mm, round=4mm) | at(0, 0, l1 * 0.5))
 _arm1_end  = cyl(r=34mm, h=66mm, round=3.5mm) | rot(90, 0, 0) | at(0, 0, l1)
-// Side cable-conduit brackets bolted along back of lower link
 _arm1_clamps = (box(14mm, 18mm, 10mm, round=2mm) | array((1, 1, 4), (0, 0, 42mm))) | at(-29mm, 0, 112mm)
 
 lower_link = (_arm1_beam | add(_arm1_end) | add(_arm1_clamps))
            | rot(0, shoulder_deg, 0)
            | at(0, 0, base_h + ex_arm * 85mm)
+           | rot(0, 0, yaw_deg)
            | mat("dark_metal", color=(0.15, 0.17, 0.21), metallic=0.78, roughness=0.34)
 
-// Parallel Ball-Screw Counterbalance Cylinder + Telescoping Stainless Rod + Pivot Pins!
 _bs_barrel = cyl(r=12mm, h=110mm, round=2mm) | at(34mm, 0, 62mm)
 _bs_rod    = cyl(r=6.5mm, h=128mm, round=1mm) | at(34mm, 0, 146mm)
 _bs_clevis = box(18mm, 18mm, 14mm, round=2mm) | at(34mm, 0, 206mm)
@@ -125,14 +128,17 @@ _conduit   = cyl(r=5.5mm, h=180mm, round=1mm) | at(-32mm, 0, 112mm)
 lower_internals = (_bs_barrel | add(_bs_rod) | add(_bs_clevis) | add(_int_rod) | add(_pin1) | add(_pin2) | add(_conduit))
                 | rot(0, shoulder_deg, 0)
                 | at(ex_arm * 46mm, 0, base_h + ex_arm * 85mm)
+                | rot(0, 0, yaw_deg)
                 | mat("aluminum", color=(0.78, 0.81, 0.85), metallic=0.92, roughness=0.20)
 
 // =====================================================================
-// 5. ELBOW HARMONIC ACTUATOR + COOLING FINS + ENCODER RING
+// 5. ELBOW HARMONIC ACTUATOR + ENCODER RING
 // =====================================================================
 _el_gear = (cyl(r=26mm, h=14mm, round=1mm) | add(box(4mm, 2.5mm, 14mm) | at(26.5mm, 0, 0) | radial(28)))
            | rot(90, 0, 0) | at(elbow_x, -30mm - ex_arm * 62mm, elbow_z + ex_arm * 85mm)
+           | rot(0, 0, yaw_deg)
 _el_ring = torus(R=31mm, r=2.0mm) | rot(90, 0, 0) | at(elbow_x, -37mm - ex_arm * 88mm, elbow_z + ex_arm * 85mm)
+           | rot(0, 0, yaw_deg)
 elbow_gear = _el_gear | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
 elbow_led  = _el_ring | mat("emissive", color=(0.35, 0.86, 1.0), emission=2.4)
 
@@ -146,10 +152,11 @@ _fa_rail = box(10mm, 14mm, 155mm, round=2mm) | at(-26mm, 0, 96mm)
 forearm = (_fa_tube | add(_fa_ribs) | add(_fa_cap) | add(_fa_rail))
         | rot(0, fa_deg, 0)
         | at(elbow_x + ex_arm * 58mm, 0, elbow_z + ex_arm * 95mm)
+        | rot(0, 0, yaw_deg)
         | mat("aluminum", color=(0.75, 0.78, 0.83), metallic=0.88, roughness=0.24)
 
 // =====================================================================
-// 7. 3-AXIS DIFFERENTIAL BEVEL-GEAR WRIST (Exposed Meshing Brass Gears!)
+// 7. 3-AXIS DIFFERENTIAL BEVEL-GEAR WRIST (360-deg Spin!)
 // =====================================================================
 _w_base  = cyl(r=25mm, h=16mm, round=2mm) | at(0, 0, 8mm)
 _w_fork1 = box(10mm, 18mm, 34mm, round=2mm) | at(0, -20mm, 28mm)
@@ -161,15 +168,16 @@ wrist_body = (_w_base | add(_w_fork1) | add(_w_fork2) | add(_w_body) | add(_w_ra
            | rot(0, 0, wrist_roll)
            | rot(0, fa_deg, 0)
            | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+           | rot(0, 0, yaw_deg)
            | mat("dark_metal", color=(0.15, 0.17, 0.21), metallic=0.78, roughness=0.34)
 
-// Exposed Differential Bevel Gears inside Wrist Fork
 _bg1 = (cone(r0=14mm, r1=9mm, h=8mm) | add(box(3.5mm, 2mm, 7mm) | at(12mm, 0, 0) | radial(16))) | at(0, 0, 20mm)
 _bg2 = (cone(r0=13mm, r1=8mm, h=8mm) | add(box(3.5mm, 2mm, 7mm) | at(11mm, 0, 0) | radial(16))) | rot(90, 0, 0) | at(0, -11mm, 30mm)
 wrist_gears = (_bg1 | add(_bg2))
             | rot(0, 0, wrist_roll)
             | rot(0, fa_deg, 0)
             | at(wrist_x + ex_wrist * 38mm, 0, wrist_z + ex_wrist * 18mm)
+            | rot(0, 0, yaw_deg)
             | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.22)
 
 // =====================================================================
@@ -183,6 +191,7 @@ gripper_jaws = _g_jaw
              | rot(0, 0, wrist_roll)
              | rot(0, fa_deg, 0)
              | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+             | rot(0, 0, yaw_deg)
              | mat("aluminum", color=(0.81, 0.84, 0.88), metallic=0.92, roughness=0.20)
 
 _g_pad = (box(3mm, 15mm, 28mm, round=0.8mm) | at(jaw_gap * 0.5 - 0.3mm + ex_wrist * 18mm, 0, 113mm + ex_wrist * 44mm)) | mirror("x")
@@ -190,6 +199,7 @@ gripper_pads = _g_pad
              | rot(0, 0, wrist_roll)
              | rot(0, fa_deg, 0)
              | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+             | rot(0, 0, yaw_deg)
              | mat("rubber", color=(0.10, 0.11, 0.13), metallic=0.05, roughness=0.82)
 
 ensures {
@@ -199,15 +209,14 @@ ensures {
   stands_upright(base_housing)
 }
 
-// Cinematic Macro-to-Wide Camera: starts zoomed into the internal copper coils & brass gears,
-// then glides smoothly out to frame the entire 6-DOF industrial robot arm!
-cam_pull = smoothstep(0.04, 0.56, t)
-cam_orb  = sin(smoothstep(0.56, 1.00, t) * 180.0) * 95mm
-eye_x    = 215mm + cam_pull * 245mm + cam_orb
-eye_y    = -310mm - cam_pull * 430mm
-eye_z    = 145mm + cam_pull * 210mm
-look_x   = 15mm  + cam_pull * 95mm
-look_z   = 75mm  + cam_pull * 150mm
+// Cinematic Macro-to-Wide Camera pulling back cleanly as 3D 6-DOF maneuver unfolds
+cam_pull = smoothstep(0.03, 0.46, t)
+cam_orb  = sin(smoothstep(0.48, 1.00, t) * 180.0) * 110mm
+eye_x    = 215mm + cam_pull * 275mm + cam_orb
+eye_y    = -310mm - cam_pull * 480mm
+eye_z    = 145mm + cam_pull * 235mm
+look_x   = 15mm  + cam_pull * 85mm
+look_z   = 75mm  + cam_pull * 145mm
 
 studio("dark")
 camera((eye_x, eye_y, eye_z), look=(look_x, 0, look_z), fov=36)

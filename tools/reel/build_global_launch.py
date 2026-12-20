@@ -175,8 +175,8 @@ def draw_syntax_line(d, x, y, line, font):
 
 def main():
     print("Loading verified assets...")
-    # 6-DOF Robot Arm 30fps continuous Metal GPU coaxial exploded assembly + live 6-DOF kinematics
-    v_arm_asm = load_video_frames(ROOT / "docs/media/robot_arm_assembly.mp4", 916, 740, max_frames=200)
+    # 6-DOF Robot Arm 30fps continuous Metal GPU coaxial exploded assembly + bold 3D 6-DOF sweep
+    v_arm_asm = load_video_frames(ROOT / "docs/media/robot_arm_assembly.mp4", 916, 740, max_frames=240)
     arm_sheet = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 520, 346, bg=(10, 15, 26))
     arm_sheet_card = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 756, 384, bg=(10, 15, 26))
 
@@ -261,59 +261,100 @@ def main():
         im = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(im)
 
-        # Map frames 0..225 smoothly through all 180 real Metal GPU frames, hold final 30f for blueprint
-        vid_idx = min(len(v_arm_asm) - 1, int(f * len(v_arm_asm) / 225.0))
+        # Scene 1 = 270 frames (9.0s @ 30fps):
+        #   f = 0..240  -> plays all 210 real 30fps Metal GPU frames smoothly:
+        #                  f = 0..115 (t=0..0.48): LIVE TYPEWRITER streams lines 1..26 synced with coaxial assembly!
+        #                  f = 115..240 (t=0.48..1.00): Bold 3D 6-DOF sweep (yaw+shoulder+elbow+360° wrist+jaws)!
+        #   f = 240..270 -> types line 28 `ensures {}` + 6-view blueprint PiP slides in!
+        vid_idx = min(len(v_arm_asm) - 1, int(f * len(v_arm_asm) / 240.0))
         t_val = vid_idx / float(max(1, len(v_arm_asm) - 1))
 
-        ex_base  = 1.0 - smooth_py(0.02, 0.28, t_val)
-        ex_sh    = 1.0 - smooth_py(0.14, 0.40, t_val)
-        ex_arm   = 1.0 - smooth_py(0.24, 0.48, t_val)
-        ex_wrist = 1.0 - smooth_py(0.34, 0.58, t_val)
+        ex_base  = 1.0 - smooth_py(0.01, 0.22, t_val)
+        ex_sh    = 1.0 - smooth_py(0.10, 0.32, t_val)
+        ex_arm   = 1.0 - smooth_py(0.18, 0.40, t_val)
+        ex_wrist = 1.0 - smooth_py(0.28, 0.48, t_val)
         ex_pct   = int(round(max(ex_base, ex_sh, ex_arm, ex_wrist) * 100.0))
 
-        kin_u    = smooth_py(0.58, 1.00, t_val)
-        sh_deg   = -22.0 + 30.0 * math.sin(kin_u * math.pi)
-        el_deg   =  94.0 - 28.0 * math.sin(kin_u * math.pi) + 12.0 * math.sin(kin_u * 2.0 * math.pi)
-        wr_deg   =  kin_u * 180.0
-        jaw_mm   =  26.0 - 14.0 * smooth_py(0.66, 0.80, t_val) + 14.0 * smooth_py(0.86, 0.98, t_val)
+        kin_u    = smooth_py(0.48, 1.00, t_val)
+        yaw_deg  = -46.0 * math.sin(kin_u * 2.0 * math.pi) + 18.0 * math.sin(kin_u * math.pi)
+        sh_deg   = -24.0 + 54.0 * math.sin(kin_u * math.pi) - 10.0 * math.sin(kin_u * 2.0 * math.pi)
+        el_deg   = 102.0 - 52.0 * math.sin(kin_u * math.pi) + 16.0 * math.sin(kin_u * 2.0 * math.pi)
+        wr_deg   = kin_u * 360.0
+        jaw_mm   = 28.0 - 16.0 * smooth_py(0.58, 0.72, t_val) + 16.0 * smooth_py(0.84, 0.96, t_val)
 
-        is_kin = t_val >= 0.58
-        is_done = f >= 225
+        is_kin  = (t_val >= 0.48) and (f < 240)
+        is_done = f >= 240
 
-        # Pick which code section is actively seating / actuating right now!
+        # Build live typewriter IDE buffer!
+        full_lines = list(ARM_CODE_LINES)
+        if not is_kin and not is_done:
+            full_lines[1] = f"param t = {t_val:.2f}  |  explode = {ex_pct:3d}%  |  coaxial assembly active"
+        else:
+            full_lines[1] = f"param yaw={yaw_deg:+.0f}°  sh={sh_deg:+.0f}°  el={el_deg:.0f}°  wr={wr_deg:.0f}°  jaw={jaw_mm:.0f}mm"
+
+        # Stream lines 0..25 rapidly across f = 0..115 (live typewriter with blinking cursor!),
+        # keep all 26 lines visible during 3D kinematics (f = 115..240), then type line 27 `ensures {}`!
+        vis_lines = []
+        cursor_pos = None
+        active_line = 1
+
+        if f < 115:
+            body_lines = full_lines[:26]
+            # Always keep lines 0..2 visible immediately, type lines 3..25 rapidly synced with assembly!
+            vis_lines.extend(body_lines[:3])
+            stream_lines = body_lines[3:]
+            total_chars = sum(len(ln) + 1 for ln in stream_lines)
+            prog = (f + 4) / 115.0
+            budget = int(total_chars * min(1.0, prog))
+            rem = budget
+            for ln in stream_lines:
+                if rem <= 0:
+                    break
+                if rem >= len(ln) + 1:
+                    vis_lines.append(ln)
+                    rem -= (len(ln) + 1)
+                else:
+                    vis_lines.append(ln[:rem])
+                    rem = 0
+            active_line = max(3, len(vis_lines) - 1)
+            cursor_pos = (active_line, len(vis_lines[-1]))
+        elif f < 240:
+            vis_lines = full_lines[:26]
+            active_line = 1
+            cursor_pos = (1, len(vis_lines[1]))
+        else:
+            vis_lines = list(full_lines[:27])
+            ens_ln = full_lines[27]
+            k = min(len(ens_ln), int((f - 240) / 14.0 * len(ens_ln)) + 1)
+            vis_lines.append(ens_ln[:k])
+            active_line = 27
+            if k < len(ens_ln):
+                cursor_pos = (27, k)
+
         if is_done:
-            hl_lines = {27}
             phase_lbl = "PASS  ensures { 4/4 contracts verified }  ·  6-view sheet 332 ms"
             hud_txt = "✓ ASSEMBLY VERIFIED  ·  6-VIEW CROSS-SECTION READY"
             accent = GREEN
         elif not is_kin:
-            if t_val < 0.22:
-                hl_lines = {7, 8, 9}
-                phase_lbl = "Seating 18 copper stator coils + 36-tooth brass flexspline + 20 bearings..."
-                hud_txt = f"INTERNAL ACTUATOR STACK  ·  EXPLODE {ex_pct:3d}% -> 0%"
-            elif t_val < 0.36:
-                hl_lines = {12, 13}
-                phase_lbl = "Seating titanium shoulder harmonic drum + 14-coil stator & brass gear..."
+            if t_val < 0.20:
+                phase_lbl = "AI typing base_stator + base_gear + bearings -> gliding coaxially into base..."
+                hud_txt = f"LIVE TYPEWRITER -> METAL GPU  ·  EXPLODE {ex_pct:3d}% -> 0%"
+            elif t_val < 0.34:
+                phase_lbl = "AI typing shoulder_body + internal coils & brass gear -> seating into drum..."
                 hud_txt = f"SHOULDER HARMONIC DRIVE  ·  EXPLODE {ex_pct:3d}% -> 0%"
-            elif t_val < 0.48:
-                hl_lines = {16, 17, 20, 21}
-                phase_lbl = "Aligning twin graphite truss + parallel ball-screw piston + ribbed forearm..."
-                hud_txt = f"TRUSS + BALL-SCREW + ELBOW  ·  EXPLODE {ex_pct:3d}% -> 0%"
             else:
-                hl_lines = {24, 25}
-                phase_lbl = "Locking 3-axis differential bevel-gear wrist + CNC parallel gripper..."
-                hud_txt = f"DIFFERENTIAL BEVEL WRIST  ·  EXPLODE {ex_pct:3d}% -> 0%"
+                phase_lbl = "AI typing truss + ball-screw + forearm + bevel wrist -> locking assembly..."
+                hud_txt = f"FULL 6-DOF ASSEMBLY LOCKING  ·  EXPLODE {ex_pct:3d}% -> 0%"
             accent = CYAN
         else:
-            hl_lines = {1}
-            phase_lbl = f"LIVE 6-DOF FK: shoulder={sh_deg:+.1f}°  elbow={el_deg:.1f}°  wrist={wr_deg:.0f}°  jaw={jaw_mm:.1f}mm"
-            hud_txt = f"LIVE 6-DOF KINEMATICS  ·  SH {sh_deg:+.0f}°  EL {el_deg:.0f}°  WR {wr_deg:.0f}°"
+            phase_lbl = f"LIVE 3D 6-DOF: yaw={yaw_deg:+.1f}°  sh={sh_deg:+.1f}°  el={el_deg:.1f}°  wr={wr_deg:.0f}°  jaw={jaw_mm:.1f}mm"
+            hud_txt = f"LIVE 3D 6-DOF SWEEP  ·  YAW {yaw_deg:+.0f}°  SH {sh_deg:+.0f}°  WR {wr_deg:.0f}°"
             accent = AMBER
 
         draw_top_header(
             d,
-            "LIVE METAL GPU",
-            "Coaxial Internal Assembly (Coils, Harmonic Gears, Bearings) -> Live 6-DOF Arm",
+            "LIVE CODE -> GPU",
+            "Live Code Stream -> Coaxial Internal Assembly -> Full 3D 6-DOF Robot Arm",
             "30 FPS METAL GPU",
             accent,
         )
@@ -325,30 +366,26 @@ def main():
         d.rectangle([lx, ly + 30, lx + lw, ly + 44], fill=(16, 24, 42))
         for idx_dot, dc in enumerate([(239, 68, 68), (245, 158, 11), (16, 185, 129)]):
             d.ellipse([lx + 18 + idx_dot * 22, ly + 15, lx + 30 + idx_dot * 22, ly + 27], fill=dc)
-        d.text((lx + 96, ly + 13), "robot_arm_6dof.s3d  —  15 Mechanical Sub-Assemblies (1 File)", fill=MUTED, font=f_mono(15, bold=True))
-
-        # Live line 1 with continuously ticking t / explode / FK angles!
-        cur_lines = list(ARM_CODE_LINES)
-        if not is_kin:
-            cur_lines[1] = f"param t = {t_val:.2f}  |  explode = {ex_pct:3d}%  |  coaxial assembly active"
-        else:
-            cur_lines[1] = f"param t = {t_val:.2f}  |  sh={sh_deg:+.1f}°  el={el_deg:.1f}°  wr={wr_deg:.0f}°  jaw={jaw_mm:.1f}mm"
+        d.text((lx + 96, ly + 13), "robot_arm_6dof.s3d  —  AI Agent Live Code Stream -> Metal GPU", fill=MUTED, font=f_mono(15, bold=True))
 
         code_font = f_mono(13, bold=False)
         cy = ly + 54
-        for idx_ln, ln in enumerate(cur_lines):
-            if idx_ln in hl_lines:
+        for idx_ln, ln in enumerate(vis_lines):
+            if idx_ln == active_line:
                 hl_bg = (46, 36, 16) if accent == AMBER else ((12, 42, 34) if accent == GREEN else (13, 33, 52))
                 d.rectangle([lx + 4, cy - 2, lx + lw - 4, cy + 20], fill=hl_bg)
                 d.rectangle([lx + 4, cy - 2, lx + 8, cy + 20], fill=accent)
-            d.text((lx + 12, cy), f"{idx_ln+1:2d}", fill=accent if idx_ln in hl_lines else DIM, font=f_mono(12))
+            d.text((lx + 12, cy), f"{idx_ln+1:2d}", fill=accent if idx_ln == active_line else DIM, font=f_mono(12))
             draw_syntax_line(d, lx + 40, cy, ln, code_font)
+            if cursor_pos and cursor_pos[0] == idx_ln:
+                cw = d.textlength(ln[:cursor_pos[1]], font=code_font)
+                d.rectangle([lx + 42 + cw, cy + 1, lx + 51 + cw, cy + 17], fill=accent)
             cy += 23
 
         # Terminal output at bottom of IDE panel
         ty = ly + lh - 122
         d.line([(lx, ty), (lx + lw, ty)], fill=BORDER, width=2)
-        d.text((lx + 20, ty + 14), "$ solv3d animate --param t=0:1 --frames 180 robot_arm_6dof.s3d", fill=MUTED, font=f_mono(14, bold=True))
+        d.text((lx + 20, ty + 14), "$ solv3d animate --param t=0:1 --frames 210 robot_arm_6dof.s3d", fill=MUTED, font=f_mono(14, bold=True))
         d.text((lx + 20, ty + 46), phase_lbl, fill=accent, font=f_mono(14, bold=True))
         d.text((lx + 20, ty + 76), "Apple M4 Metal GPU SDF  |  15 sub-assemblies  |  0 ms shader recompile", fill=GREEN, font=f_mono(14))
 
@@ -360,7 +397,7 @@ def main():
 
         if is_done:
             draw_pill(d, rx + 20, ry + 60, "✓ 4/4 CONTRACTS PASSED", GREEN, BG, f_mono(15, bold=True))
-            pip_prog = ease_out((f - 225) / 14.0)
+            pip_prog = ease_out((f - 246) / 14.0)
             if pip_prog > 0.05:
                 px = rx + rw - 540
                 py = ry + rh - 366 + int((1.0 - pip_prog) * 40)
@@ -371,29 +408,29 @@ def main():
         # Progress bar below viewport
         by = 876
         d.rounded_rectangle([rx, by, rx + rw, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
-        d.text((rx + 24, by + 18), "SINGLE-FILE CONTINUOUS ASSEMBLY & KINEMATICS (ZERO POP-IN)", fill=CYAN, font=f_mono(14, bold=True))
+        d.text((rx + 24, by + 18), "LIVE CODE STREAM -> 30FPS COAXIAL ASSEMBLY -> FULL 3D 6-DOF SWEEP", fill=CYAN, font=f_mono(14, bold=True))
         steps_txt = [
-            ("1. Coils+Gear", 0.05),
-            ("2. Bearings", 0.16),
-            ("3. Shoulder", 0.28),
-            ("4. Ball-Screw", 0.38),
-            ("5. Bevel Wrist", 0.48),
-            ("6. 6-DOF Motion", 0.58),
+            ("1. Coils+Gear", 0.04),
+            ("2. Bearings", 0.14),
+            ("3. Shoulder", 0.24),
+            ("4. Ball-Screw", 0.34),
+            ("5. Bevel Wrist", 0.44),
+            ("6. 3D 6-DOF", 0.48),
             ("7. ensures{}", 0.99),
         ]
         sx = rx + 24
         for idx_s, (st, thresh) in enumerate(steps_txt):
             done = t_val >= thresh or (idx_s == 6 and is_done)
-            col_bg = GREEN if (idx_s == 6 and is_done) else (AMBER if (idx_s == 5 and is_kin and not is_done) else (CYAN if done else (20, 30, 50)))
+            col_bg = GREEN if (idx_s == 6 and is_done) else (AMBER if (idx_s == 5 and is_kin) else (CYAN if done else (20, 30, 50)))
             col_fg = BG if done else DIM
             nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(12, bold=True), px=9, py=6)
             sx = nx + 7
-        d.text((rx + 24, by + 108), "Every internal coil, harmonic tooth, bearing & bevel gear glides smoothly along its true axis.", fill=MUTED, font=f_sans(18))
+        d.text((rx + 24, by + 108), "Base turret yaw (-46°..+42°), shoulder, elbow, 360° bevel wrist & CNC jaws — 1 .s3d file.", fill=MUTED, font=f_sans(18))
         return im
 
-    for f in range(255):
+    for f in range(270):
         write_frame(make_typewriter_frame(f))
-    s1_end = make_typewriter_frame(254)
+    s1_end = make_typewriter_frame(269)
 
     # =========================================================================
     # SCENE 2 (9.0s - 21.5s, 375 frames): 1.0x REAL-TIME 4-WAY SPLIT-SCREEN RACE
