@@ -4,6 +4,8 @@
 
 > One **926 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
 >
+> **Editorial Presentation Reel (PHYSICAL AI TOPICS Style)**: [`docs/media/solv3d_editorial_reel.mp4`](docs/media/solv3d_editorial_reel.mp4) · **6-Slide Deck**: [`docs/slides/`](docs/slides/)
+>
 > **1.0x Real-Time Race (`solv3d` 1.11s vs Blender 5.3.1 12.41s)**: [`docs/media/solv3d_vs_blender_race.mp4`](docs/media/solv3d_vs_blender_race.mp4) · **Full Launch Reel**: [`docs/media/solv3d_launch_reel.mp4`](docs/media/solv3d_launch_reel.mp4) · **Live MuJoCo 4.2 Drop Test**: [`docs/media/mujoco_drop_demo.mp4`](docs/media/mujoco_drop_demo.mp4)
 
 ![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
@@ -36,7 +38,7 @@ Most AI 3D modeling engines optimize **single-run CPU execution time** (e.g., 60
 
 | Dimension | Blender (`bpy`) | Bob (Rattle) | **`solv3d`** |
 |---|---|---|---|
-| **Binary / Runtime** | 616 MB + Python | 1.08 MB (Linux x86-64; Mac needs Docker + QEMU) | **834 KB native Apple Silicon ARM64 + Metal** |
+| **Binary / Runtime** | 616 MB + Python | 1.08 MB (Linux x86-64; Mac needs Docker + QEMU) | **926 KB native Apple Silicon ARM64 + Metal** |
 | **Placement Paradigm** | Manual coordinates | Manual coordinates + near-miss warning loop | **Constraint-First** (`rest_on`, `center_on`, `attach`, `align`) |
 | **Parameter Tuning** | Manual / LLM guessing | Manual / LLM guessing | **Built-in `solve(...)` optimizer** |
 | **Correctness Gate** | Manual scripts | Advisory geometric lint | **Rattle-style `ensures { ... }` contracts** (watertight, stability, clearance, wall thickness, overhang) |
@@ -159,8 +161,9 @@ claude mcp add -s user solv3d -- python3 /path/to/solv3d/mcp/solv3d-mcp.py
 
 Exposed MCP tools: `spec`, `eval`, `diagnose`, `render`, `variants`.
 
-## Articles & Documentation
+## Articles, Slides & Documentation
 
+- **Presentation Slides (6 × 1920×1080 PNG, PHYSICAL AI TOPICS tone)**: [`docs/slides/slide_01_hero.png`](docs/slides/slide_01_hero.png) · [`slide_02_scaling_101x.png`](docs/slides/slide_02_scaling_101x.png) · [`slide_03_fair_benchmark.png`](docs/slides/slide_03_fair_benchmark.png) · [`slide_04_agent_vision.png`](docs/slides/slide_04_agent_vision.png) · [`slide_05_physical_ai_factory.png`](docs/slides/slide_05_physical_ai_factory.png) · [`slide_06_outro.png`](docs/slides/slide_06_outro.png)
 - [Main Technical Comparison & Benchmarks (JP)](docs/articles/01_solv3d_vs_bob_deep_dive.md)
 - [Industry Use Case 1: Physical AI & Robotics Hardware Prototyping (JP)](docs/articles/02_industry_physical_ai_robotics.md)
 - [Industry Use Case 2: Manufacturing Jigs, 3D Printing & Rapid Product Design (JP)](docs/articles/03_industry_manufacturing_3dprint_ec.md)
