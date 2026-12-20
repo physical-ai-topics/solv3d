@@ -92,14 +92,14 @@ def build_mjcf() -> Path:
     <mesh name="m_workpiece" file="workpiece.stl" scale="1 1 1"/>
     <texture name="grid_tex" type="2d" builtin="checker" width="512" height="512" rgb1="0.08 0.11 0.17" rgb2="0.11 0.15 0.23"/>
     <material name="floor_mat" texture="grid_tex" texrepeat="12 12" reflectance="0.18" shininess="0.35"/>
-    <material name="blue_anod" rgba="0.14 0.38 0.84 1" specular="0.65" shininess="0.75"/>
-    <material name="alu_mat" rgba="0.82 0.86 0.92 1" specular="0.85" shininess="0.85"/>
-    <material name="tpu_orange" rgba="0.96 0.40 0.10 1" specular="0.25" shininess="0.25"/>
-    <material name="cyan_led" rgba="0.12 0.92 1.0 1" emission="0.9"/>
-    <material name="wp_gold" rgba="0.96 0.72 0.18 1" specular="0.8" shininess="0.8"/>
-    <material name="steel_dark" rgba="0.16 0.20 0.28 1" specular="0.5" shininess="0.5"/>
-    <material name="pad_zone_a" rgba="0.08 0.56 0.78 1" specular="0.4" shininess="0.5"/>
-    <material name="pad_zone_b" rgba="0.09 0.72 0.48 1" specular="0.4" shininess="0.5"/>
+    <material name="blue_anod" rgba="0.16 0.18 0.22 1" specular="0.72" shininess="0.68"/>
+    <material name="alu_mat" rgba="0.78 0.81 0.85 1" specular="0.90" shininess="0.88"/>
+    <material name="tpu_orange" rgba="0.11 0.12 0.14 1" specular="0.18" shininess="0.20"/>
+    <material name="cyan_led" rgba="0.40 0.86 1.0 1" emission="0.75"/>
+    <material name="wp_gold" rgba="0.76 0.62 0.32 1" specular="0.88" shininess="0.82"/>
+    <material name="steel_dark" rgba="0.14 0.16 0.20 1" specular="0.55" shininess="0.52"/>
+    <material name="pad_zone_a" rgba="0.24 0.30 0.38 1" specular="0.5" shininess="0.55"/>
+    <material name="pad_zone_b" rgba="0.28 0.36 0.34 1" specular="0.5" shininess="0.55"/>
   </asset>
 
   <worldbody>

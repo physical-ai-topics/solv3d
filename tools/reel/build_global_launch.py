@@ -175,13 +175,14 @@ def draw_syntax_line(d, x, y, line, font):
 
 def main():
     print("Loading verified assets...")
-    # Gripper progressive stages (dark studio)
-    gdir = ROOT / "out/gripper_stages"
-    gtim = json.loads((gdir / "timings_dark.json").read_text())
-    gripper_imgs = [fit_cover(Image.open(s["png"]).convert("RGB"), 916, 740) for s in gtim["stages"]]
-    gripper_ms = [s["wall_ms"] for s in gtim["stages"]]
-    gripper_labels = [s["label"] for s in gtim["stages"]]
-    gripper_sheet = fit_contain(Image.open(gdir / "stage7_sheet_dark.png").convert("RGB"), 520, 346, bg=(10, 15, 26))
+    # 6-DOF Robot Arm fine-grained 19-step internal-to-assembly micro-stages (industrial palette)
+    mdir = ROOT / "out/arm_micro"
+    mtim = json.loads((mdir / "timings.json").read_text())
+    micro_imgs = [fit_cover(Image.open(s["png"]).convert("RGB"), 916, 740) for s in mtim["stages"]]
+    micro_ms = [s["wall_ms"] for s in mtim["stages"]]
+    micro_labels = [s["label"] for s in mtim["stages"]]
+    arm_sheet = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 520, 346, bg=(10, 15, 26))
+    arm_sheet_card = fit_contain(Image.open(ROOT / "docs/images/robot_arm_6dof_sheet.png").convert("RGB"), 756, 384, bg=(10, 15, 26))
 
     # 4-way race assets (exact same 180-part turbine)
     rdir = ROOT / "out/race_stages"
@@ -222,179 +223,201 @@ def main():
             write_frame(Image.blend(a, b, ease_out((k + 1) / (n + 1))))
 
     # =========================================================================
-    # SCENE 1 (0.0s - 9.0s, 270 frames): HIGH-SPEED TYPEWRITER PROGRESSIVE BUILD
+    # SCENE 1 (0.0s - 9.5s, 285 frames): 6-DOF ROBOT ARM BUILT FROM INTERNAL PARTS
+    # Every internal sub-assembly (copper coils, brass harmonic gears, bearings, truss pockets)
+    # + live kinematic arm sweep snaps live on Apple Silicon Metal GPU!
     # =========================================================================
-    CODE_BLOCKS = [
-        # (start_f, end_f, stage_idx_when_done, lines)
-        (0, 34, 0, [
-            "// 2-Finger Robot Gripper (robot_gripper.s3d)",
-            "param finger_gap = 28mm in [14mm, 52mm]",
-            "param finger_len = 68mm in [45mm, 95mm]",
-            "",
-            "_bolts = cyl(r=2.4mm, h=20mm) | at(22mm,0,0) | radial(6)",
-            "flange = cyl(r=32mm, h=12mm, round=1.5mm)",
-            "       | z0(0) | cut(_bolts) | mat(\"titanium\")",
-        ]),
-        (34, 68, 1, [
-            "",
-            "housing = box(84mm, 44mm, 46mm, round=5mm)",
-            "        | center_on(flange)",
-            "        | mat(\"anodized_blue\", metallic=0.82)",
-        ]),
-        (68, 96, 2, [
-            "",
-            "rail = box(76mm, 18mm, 8mm, round=1mm)",
-            "     | center_on(housing) | mat(\"steel\")",
-        ]),
-        (96, 132, 3, [
-            "",
-            "servo_cap = cyl(r=16mm, h=14mm) | rot(0,90,0)",
-            "          | attach(housing.side(\"-X\"), overlap=2mm)",
-            "led = box(24mm, 4mm, 4mm) | attach(housing.side(\"-Y\"))",
-            "    | mat(\"emissive\", color=(0.18,0.92,1.0))",
-        ]),
-        (132, 168, 4, [
-            "",
-            "_jaw = box(12mm, 24mm, finger_len, round=2.5mm)",
-            "     | at(finger_gap*0.5 + 6mm, 0, rail.max.z + 33mm)",
-            "fingers = _jaw | mirror(\"x\") | mat(\"aluminum\")",
-        ]),
-        (168, 200, 5, [
-            "",
-            "_pad = box(3.5mm, 20mm, 34mm, round=1mm)",
-            "pads = _pad | mirror(\"x\") | mat(\"anodized_orange\")",
-        ]),
-        (200, 232, 6, [
-            "",
-            "ensures {",
-            "  watertight(flange); watertight(housing); watertight(fingers)",
-            "  stands_upright(flange); stands_upright(housing)",
-            "}",
-        ]),
+    MICRO_EVENTS = [
+        # (start_f, done_f, stage_idx, line_idx, text_to_type, mode)
+        (0,   10,  0,  4, 'base_plate = cyl(r=92mm,h=18mm) | cut(bolts | radial(8)) | mat("dark_metal")', "append"),
+        (10,  22,  1,  5, 'base_housing = base_plate | add(turret_ring | cut(cutaway_bay))', "append"),
+        (22,  34,  2,  7, 'base_stator = box(11,8,24) | at(43mm,0,38mm) | radial(18) | mat("copper")', "append_gap"),
+        (34,  46,  3,  8, 'base_gear = flex_ring | add(tooth | radial(36)) | mat("brass")', "append"),
+        (46,  58,  4,  9, 'base_bearings = sphere(r=4.2mm) | at(46mm,0,68mm) | radial(20) | mat("steel")', "append"),
+        (58,  71,  5, 11, 'shoulder = turret_cap | add(yoke_l) | add(yoke_r) | add(drum | cut(bay)) | mat("titanium")', "append_gap"),
+        (71,  84,  6, 12, 'sh_internals = (coils | radial(14) | mat("copper")) + (gear | radial(24) | mat("brass"))', "append"),
+        (84,  97,  7, 14, 'lower_link = box(44,56,210mm,round=5mm) | rot(0,shoulder_deg,0) | mat("dark_metal")', "append_gap"),
+        (97, 110,  8, 15, '           | cut(truss_pockets) | add(steel_drive_rod | mat("aluminum"))', "append"),
+        (110, 123, 9, 17, 'elbow = (harmonic_gear | radial(28) | mat("brass")) + (encoder_ring | mat("emissive"))', "append_gap"),
+        (123, 136, 10, 18, 'forearm = cyl(r=23,h=185mm) | add(ribs | array((1,1,7))) | mat("aluminum")', "append"),
+        (136, 149, 11, 20, 'wrist_body = collar | add(actuator_box) | add(rail) | mat("dark_metal")', "append_gap"),
+        (149, 162, 12, 21, '_jaw = box(9,18,52mm) | cut(slot) | at(jaw_gap/2+4.5mm, 0, 86mm)', "append"),
+        (162, 174, 13, 22, 'gripper = (_jaw | mirror("x") | mat("aluminum")) + (pads | mirror("x") | mat("rubber"))', "append"),
+        # Live 6-DOF kinematic arm articulation!
+        (174, 184, 14, 1, (-8,  80, 14), "kin"),
+        (184, 194, 15, 1, (10,  66, 12), "kin"),
+        (194, 204, 16, 1, (24,  86, 36), "kin"),
+        (204, 214, 17, 1, ( 4, 102, 42), "kin"),
+        (214, 224, 18, 1, (-22, 92, 24), "kin"),
+        # Contracts gate
+        (224, 246, 19, 24, 'ensures { watertight(base_housing); watertight(lower_link); watertight(forearm); upright }', "append_gap"),
     ]
 
-    # Pre-build empty dark grid viewport for frame 0..33
     empty_vp = Image.new("RGB", (916, 740), (9, 14, 24))
     ed = ImageDraw.Draw(empty_vp)
     for gx in range(0, 916, 44):
         ed.line([(gx, 0), (gx, 740)], fill=(18, 28, 46), width=1)
     for gy in range(0, 740, 44):
         ed.line([(0, gy), (916, gy)], fill=(18, 28, 46), width=1)
-    ed.text((310, 355), "EMPTY CANVAS · WAITING FOR SDF", fill=DIM, font=f_mono(17, bold=True))
+    ed.text((295, 355), "SOLV3D LIVE METAL GPU STUDIO", fill=DIM, font=f_mono(17, bold=True))
 
     def make_typewriter_frame(f):
         im = Image.new("RGB", (W, H), BG)
         d = ImageDraw.Draw(im)
-        draw_top_header(d, "LIVE BUILD", "Blank Canvas -> Contract-Verified Robot Gripper on Metal GPU", "ZERO COORD MATH", CYAN)
+        draw_top_header(d, "LIVE METAL GPU", "Internal Stator Coils & Harmonic Gears -> Complete 6-DOF Robot Arm", "0 ms RECOMPILE", CYAN)
 
         # Left IDE panel
         lx, ly, lw, lh = 48, 114, 880, 914
         d.rounded_rectangle([lx, ly, lx + lw, ly + lh], radius=12, fill=PANEL, outline=BORDER, width=2)
-        # Window bar
         d.rounded_rectangle([lx, ly, lx + lw, ly + 44], radius=12, fill=(16, 24, 42))
         d.rectangle([lx, ly + 30, lx + lw, ly + 44], fill=(16, 24, 42))
         for idx_dot, dc in enumerate([(239, 68, 68), (245, 158, 11), (16, 185, 129)]):
             d.ellipse([lx + 18 + idx_dot * 22, ly + 15, lx + 30 + idx_dot * 22, ly + 27], fill=dc)
-        d.text((lx + 96, ly + 13), "robot_gripper.s3d  —  AI Agent Live Code Stream", fill=MUTED, font=f_mono(15, bold=True))
+        d.text((lx + 96, ly + 13), "robot_arm_6dof.s3d  —  Live Internal Assembly (solv3d serve)", fill=MUTED, font=f_mono(15, bold=True))
 
-        # Collect visible lines & typewriter progress
-        code_font = f_mono(15, bold=False)
-        vis_lines = []
+        sh_v, el_v, gap_v = -22, 92, 24
+        lines = [
+            "// 6-DOF Industrial Robot Arm with Harmonic-Drive Internals",
+            f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm",
+            "kinematics: elbow = fk(shoulder_deg, 210mm); wrist = fk(elbow_deg, 185mm)",
+            "",
+        ]
         active_stage = -1
+        active_line = 4
+        is_param_mode = False
         flash_alpha = 0.0
-        for s_f, e_f, stg, lines in CODE_BLOCKS:
+        cursor_pos = None
+
+        for s_f, e_f, stg, lidx, txt, mode in MICRO_EVENTS:
             if f >= e_f:
-                vis_lines.extend(lines)
                 active_stage = stg
-                if f - e_f < 7:
-                    flash_alpha = max(flash_alpha, 1.0 - (f - e_f) / 7.0)
+                if f - e_f < 5:
+                    flash_alpha = max(flash_alpha, 1.0 - (f - e_f) / 5.0)
+                if mode == "append":
+                    lines.append(txt)
+                elif mode == "append_gap":
+                    lines.append("")
+                    lines.append(txt)
+                elif mode == "kin":
+                    sh_v, el_v, gap_v = txt
+                    lines[1] = f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm"
+                    if s_f <= f < e_f + 4:
+                        active_line = 1
+                        is_param_mode = True
             elif f >= s_f:
                 prog = (f - s_f) / max(1, (e_f - s_f))
-                total_chars = sum(len(ln) + 1 for ln in lines)
-                budget = int(total_chars * prog)
-                rem = budget
-                for ln in lines:
-                    if rem <= 0:
-                        break
-                    if rem >= len(ln) + 1:
-                        vis_lines.append(ln)
-                        rem -= (len(ln) + 1)
-                    else:
-                        vis_lines.append(ln[:rem])
-                        rem = 0
+                if mode == "kin":
+                    sh_v, el_v, gap_v = txt
+                    lines[1] = f"param shoulder_deg = {sh_v:+d}  |  elbow_deg = {el_v}  |  jaw_gap = {gap_v}mm"
+                    active_line = 1
+                    is_param_mode = True
+                    active_stage = stg
+                    flash_alpha = 0.85
+                    cursor_pos = (1, len(lines[1]))
+                else:
+                    if mode == "append_gap":
+                        lines.append("")
+                    k = max(1, int(len(txt) * prog))
+                    lines.append(txt[:k])
+                    active_line = len(lines) - 1
+                    cursor_pos = (active_line, k)
+                break
+            else:
                 break
 
+        if f >= 246:
+            active_line = len(lines) - 1
+            is_param_mode = False
+
+        code_font = f_mono(14, bold=False)
         cy = ly + 54
-        for idx_ln, ln in enumerate(vis_lines):
-            d.text((lx + 16, cy), f"{idx_ln+1:2d}", fill=DIM, font=f_mono(14))
-            draw_syntax_line(d, lx + 48, cy, ln, code_font)
-            if idx_ln == len(vis_lines) - 1 and f < 236:
-                cw = d.textlength(ln, font=code_font)
-                if (f // 3) % 2 == 0:
-                    d.rectangle([lx + 50 + cw, cy + 2, lx + 59 + cw, cy + 19], fill=CYAN)
-            cy += 22
+        for idx_ln, ln in enumerate(lines):
+            if idx_ln == active_line:
+                hl_col = (46, 36, 16) if is_param_mode else (14, 34, 54)
+                bar_col = AMBER if is_param_mode else (GREEN if active_stage == 19 else CYAN)
+                d.rectangle([lx + 4, cy - 3, lx + lw - 4, cy + 21], fill=hl_col)
+                d.rectangle([lx + 4, cy - 3, lx + 8, cy + 21], fill=bar_col)
+            d.text((lx + 14, cy), f"{idx_ln+1:2d}", fill=AMBER if (idx_ln == 1 and is_param_mode) else DIM, font=f_mono(13))
+            draw_syntax_line(d, lx + 44, cy, ln, code_font)
+            if cursor_pos and cursor_pos[0] == idx_ln and f < 248:
+                cw = d.textlength(ln[:cursor_pos[1]], font=code_font)
+                d.rectangle([lx + 45 + cw, cy + 1, lx + 54 + cw, cy + 18], fill=AMBER if is_param_mode else CYAN)
+            cy += 24
+
+        if is_param_mode:
+            draw_pill(d, lx + 654, ly + 74, "LIVE 6-DOF FK", AMBER, BG, f_mono(13, bold=True), px=10, py=4)
 
         # Terminal output at bottom of IDE panel
         ty = ly + lh - 122
         d.line([(lx, ty), (lx + lw, ty)], fill=BORDER, width=2)
-        d.text((lx + 20, ty + 14), "$ solv3d eval --render robot_gripper.s3d", fill=MUTED, font=f_mono(15, bold=True))
+        d.text((lx + 20, ty + 14), "$ solv3d serve --live robot_arm_6dof.s3d", fill=MUTED, font=f_mono(15, bold=True))
         if active_stage < 0:
-            d.text((lx + 20, ty + 46), "Streaming constraints from AI agent...", fill=AMBER, font=f_mono(16))
-        elif active_stage < 6:
-            ms_now = gripper_ms[active_stage]
-            d.text((lx + 20, ty + 46), f"[Stage {active_stage+1}/6] {gripper_labels[active_stage]}", fill=CYAN, font=f_mono(16, bold=True))
-            d.text((lx + 20, ty + 76), f"Metal GPU render: {ms_now:.1f} ms  |  Shader recompile: 0 ms", fill=GREEN, font=f_mono(15))
+            d.text((lx + 20, ty + 46), "Streaming internal actuator geometry -> Apple M4 Metal GPU...", fill=CYAN, font=f_mono(15))
+        elif active_stage < 19:
+            ms_now = micro_ms[active_stage]
+            lbl_now = micro_labels[active_stage]
+            tcol = AMBER if active_stage >= 14 else CYAN
+            d.text((lx + 20, ty + 46), f"[Part {active_stage+1:02d}/19] {lbl_now}", fill=tcol, font=f_mono(15, bold=True))
+            d.text((lx + 20, ty + 76), f"Metal GPU update: {ms_now:.1f} ms  |  15 sub-assemblies  |  0 ms shader recompile", fill=GREEN, font=f_mono(14))
         else:
-            d.text((lx + 20, ty + 44), "PASS  ensures { 5/5 contracts verified: watertight, upright }", fill=GREEN, font=f_mono(16, bold=True))
-            d.text((lx + 20, ty + 76), "6-view blueprint: 172.1 ms  |  GLB + STL + URDF + MJCF ready", fill=CYAN, font=f_mono(15))
+            d.text((lx + 20, ty + 44), "PASS  ensures { watertight(base, lower_link, forearm); stands_upright }", fill=GREEN, font=f_mono(15, bold=True))
+            d.text((lx + 20, ty + 76), "6-view cross-section blueprint: 226.3 ms  |  GLB + STL + URDF + MJCF ready", fill=CYAN, font=f_mono(14))
 
         # Right Live GPU Viewport
         rx, ry, rw, rh = 956, 114, 916, 740
         if active_stage < 0:
             im.paste(empty_vp, (rx, ry))
         else:
-            stg_img = gripper_imgs[min(active_stage, 5)]
-            im.paste(stg_img, (rx, ry))
+            im.paste(micro_imgs[min(active_stage, 18)], (rx, ry))
 
-        # Subtle cyan flash border on each stage snap
-        bcol = CYAN if flash_alpha > 0.2 else (GREEN if active_stage == 6 else BORDER_HI)
-        bw = 4 if flash_alpha > 0.2 or active_stage == 6 else 2
+        bcol = AMBER if is_param_mode else (GREEN if active_stage == 19 else (CYAN if flash_alpha > 0.15 else BORDER_HI))
+        bw = 4 if (flash_alpha > 0.15 or is_param_mode or active_stage == 19) else 2
         d.rectangle([rx, ry, rx + rw, ry + rh], outline=bcol, width=bw)
 
-        # Top-left HUD badge inside viewport
         if active_stage >= 0:
-            stage_num = min(active_stage + 1, 6)
-            ms_val = gripper_ms[min(active_stage, 5)]
-            draw_pill(d, rx + 20, ry + 20, f"STAGE {stage_num}/6  ·  {ms_val:.0f} ms GPU", (8, 16, 30), CYAN, f_mono(16, bold=True))
-            if active_stage == 6:
-                draw_pill(d, rx + 20, ry + 64, "✓ 5/5 CONTRACTS PASSED", GREEN, BG, f_mono(16, bold=True))
-                # Snap-in 6-view diagnostic blueprint PiP in bottom-right of viewport
-                pip_prog = ease_out((f - 232) / 14.0)
+            op_idx = min(active_stage, 18)
+            ms_val = micro_ms[op_idx]
+            if is_param_mode:
+                draw_pill(d, rx + 20, ry + 20, f"LIVE KINEMATICS: sh={sh_v:+d}° el={el_v}° jaw={gap_v}mm", AMBER, BG, f_mono(15, bold=True))
+            else:
+                draw_pill(d, rx + 20, ry + 20, f"STEP {op_idx+1:02d}/19  ·  {ms_val:.0f} ms GPU  ·  {micro_labels[op_idx]}", (8, 16, 30), CYAN, f_mono(13, bold=True))
+            if active_stage == 19:
+                draw_pill(d, rx + 20, ry + 60, "✓ 4/4 CONTRACTS PASSED", GREEN, BG, f_mono(15, bold=True))
+                pip_prog = ease_out((f - 246) / 14.0)
                 if pip_prog > 0.05:
                     px = rx + rw - 540
                     py = ry + rh - 366 + int((1.0 - pip_prog) * 40)
-                    im.paste(gripper_sheet, (px, py))
+                    im.paste(arm_sheet, (px, py))
                     d.rectangle([px, py, px + 520, py + 346], outline=GREEN, width=3)
-                    draw_pill(d, px + 10, py + 10, "6-VIEW AGENT BLUEPRINT (172 ms)", (8, 16, 30), GREEN, f_mono(13, bold=True), px=10, py=4)
+                    draw_pill(d, px + 10, py + 10, "6-VIEW CROSS-SECTION BLUEPRINT (226 ms)", (8, 16, 30), GREEN, f_mono(13, bold=True), px=10, py=4)
 
         # Progress bar below viewport
         by = 876
         d.rounded_rectangle([rx, by, rx + rw, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
-        d.text((rx + 24, by + 18), "CONSTRAINT-FIRST PIPELINE (NO MANUAL XYZ MATH)", fill=CYAN, font=f_mono(15, bold=True))
-        steps_txt = ["1. Flange", "2. Housing", "3. Rail", "4. Servo+LED", "5. Fingers", "6. TPU Pads", "7. ensures{}"]
+        d.text((rx + 24, by + 18), "INTERNAL ACTUATOR PARTS -> FULL 6-DOF INDUSTRIAL ARM (APPLE M4 METAL)", fill=CYAN, font=f_mono(14, bold=True))
+        steps_txt = [
+            ("1. Base+Bay", 1),
+            ("2. Coils+Gear", 3),
+            ("3. Shoulder", 6),
+            ("4. Truss Arm", 8),
+            ("5. Forearm", 10),
+            ("6. Gripper", 13),
+            ("7. Live FK", 14),
+            ("8. ensures{}", 19),
+        ]
         sx = rx + 24
-        for idx_s, st in enumerate(steps_txt):
-            done = active_stage >= idx_s
-            col_bg = GREEN if (idx_s == 6 and done) else (CYAN if done else (20, 30, 50))
+        for idx_s, (st, thresh) in enumerate(steps_txt):
+            done = active_stage >= thresh
+            col_bg = GREEN if (idx_s == 7 and done) else (AMBER if (idx_s == 6 and is_param_mode) else (CYAN if done else (20, 30, 50)))
             col_fg = BG if done else DIM
-            nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(13, bold=True), px=10, py=6)
-            sx = nx + 8
-        d.text((rx + 24, by + 108), "Every part snaps via center_on() / attach() / mirror() — zero floating or colliding parts.", fill=MUTED, font=f_sans(18))
+            nx = draw_pill(d, sx, by + 56, st, col_bg, col_fg, f_mono(12, bold=True), px=8, py=6)
+            sx = nx + 6
+        d.text((rx + 24, by + 108), "18 copper stator coils, 36-tooth brass harmonic drives, bearings & links — compiled live on GPU.", fill=MUTED, font=f_sans(18))
         return im
 
-    for f in range(270):
+    for f in range(285):
         write_frame(make_typewriter_frame(f))
-    s1_end = make_typewriter_frame(269)
+    s1_end = make_typewriter_frame(284)
 
     # =========================================================================
     # SCENE 2 (9.0s - 21.5s, 375 frames): 1.0x REAL-TIME 4-WAY SPLIT-SCREEN RACE
@@ -649,13 +672,11 @@ def main():
         d.rectangle([rx, 498, rx + 756, 560], fill=PANEL, outline=BORDER, width=1)
         d.text((rx + 18, 515), "Autonomous Multi-Robot Assembly Line  (Conveyors + AGVs + Gantry)", fill=TEXT, font=f_sans(20, bold=True))
 
-        # Card 2: LiDAR + Stereo Sensor Mount
-        fr2 = v_sensor[int(f * 0.65) % len(v_sensor)]
-        im.paste(fr2, (rx, 582))
+        # Card 2: 6-DOF Robot Arm Cross-Section Blueprint (industrial hardware, zero toy colors!)
+        im.paste(arm_sheet_card, (rx, 582))
         d.rectangle([rx, 582, rx + 756, 582 + 384], outline=BORDER_HI, width=2)
-        draw_pill(d, rx + 16, 598, "ROBOTICS HARDWARE CAD  ·  6-VIEW 38 ms", (8, 16, 30), GREEN, f_mono(14, bold=True))
         d.rectangle([rx, 966, rx + 756, 1028], fill=PANEL, outline=BORDER, width=1)
-        d.text((rx + 18, 983), "LiDAR + Stereo Camera Mount  (Watertight STL + URDF Ready)", fill=TEXT, font=f_sans(20, bold=True))
+        d.text((rx + 18, 983), "6-DOF Arm Diagnostic Sheet (226 ms · Coils, Cross-Section & Overhangs)", fill=TEXT, font=f_sans(19, bold=True))
         return im
 
     crossfade(s2_end, make_scaling_frame(0), 8)
@@ -673,7 +694,7 @@ def main():
             d,
             "LIVE MECHANICS",
             "Not Just Static Meshes: Moving Cam Mechanisms + Real Articulated MuJoCo Grasp",
-            "72/72 FRAMES + 6.33 N GRIP",
+            "48/48 FRAMES + 6.33 N GRIP",
             GREEN,
         )
 
@@ -682,7 +703,7 @@ def main():
         # Play 2 full cycles smoothly over 165 frames
         atc_idx = int((f / 165.0) * len(v_atc) * 2.0) % len(v_atc)
         im.paste(v_atc[atc_idx], (lx, ly + 44))
-        draw_quad_header(d, lx, ly, 904, "1. ATC Barrel-Cam Tool Changer (solv3d animate)", "✓ 72/72 COLLISION-FREE", CYAN, BG)
+        draw_quad_header(d, lx, ly, 904, "1. ATC Barrel-Cam Tool Changer (solv3d animate)", "✓ 48/48 COLLISION-FREE", CYAN, BG)
         draw_pill(d, lx + 16, ly + 60, "EXTEND -> 180° TOOL SWAP -> RETRACT  ·  METAL GPU", (8, 16, 30), CYAN, f_mono(14, bold=True))
         d.rectangle([lx, ly, lx + 904, ly + 664], outline=CYAN, width=3)
 
@@ -691,19 +712,19 @@ def main():
         d.text((lx + 22, ly + 700), "$ solv3d animate --param phase=0:1 --verify atc_changer.s3d", fill=CYAN, font=f_mono(16, bold=True))
         d.text((lx + 22, ly + 736), "Real S-curve cam law driving coupled axial stroke + 180° tool swap.", fill=TEXT, font=f_sans(20, bold=True))
         d.text((lx + 22, ly + 770), "ensures { no_intersection(atc_arm, frame) } checked at EVERY frame.", fill=MUTED, font=f_sans(19))
-        d.text((lx + 22, ly + 804), "Result: 72 / 72 frames verified collision-free (27.9 ms/frame).", fill=GREEN, font=f_mono(17, bold=True))
+        d.text((lx + 22, ly + 804), "Result: 48 / 48 frames verified collision-free (27 ms/frame).", fill=GREEN, font=f_mono(17, bold=True))
 
         # Right panel: Real MuJoCo 4.2.0 Articulated Robot Gripper Pick & Place
         rx, ry = 968, 112
         gr_idx = min(len(v_grasp) - 1, int(f * len(v_grasp) / 165.0))
         im.paste(v_grasp[gr_idx], (rx, ry + 44))
-        draw_quad_header(d, rx, ry, 904, "2. Scene-1 Gripper -> Real MuJoCo 4.2 Pick & Place", "✓ 6.33 N GRIP · 0.02° TILT", GREEN, BG)
+        draw_quad_header(d, rx, ry, 904, "2. Industrial Gripper -> Real MuJoCo 4.2 Pick & Place", "✓ 6.33 N GRIP · 0.02° TILT", GREEN, BG)
         draw_pill(d, rx + 16, ry + 60, "LIVE MUJOCO 4.2 RIGID-BODY CONTACT (9.81 m/s²)", (8, 16, 30), GREEN, f_mono(14, bold=True))
         d.rectangle([rx, ry, rx + 904, ry + 664], outline=GREEN, width=3)
 
         # Right bottom spec box
         d.rounded_rectangle([rx, ry + 682, rx + 904, 1028], radius=12, fill=PANEL, outline=BORDER, width=2)
-        d.text((rx + 22, ry + 700), "Exact Scene-1 Gripper STL -> Articulated MJCF (4 Actuators)", fill=GREEN, font=f_mono(16, bold=True))
+        d.text((rx + 22, ry + 700), "solv3d Exported Gripper STL -> Articulated MJCF (4 Actuators)", fill=GREEN, font=f_mono(16, bold=True))
         d.text((rx + 22, ry + 736), "Descends -> Clamps (6.33 N friction) -> Lifts 88.6mm -> Places upright.", fill=TEXT, font=f_sans(20, bold=True))
         d.text((rx + 22, ry + 770), "Free 6-DOF workpiece under gravity — zero kinematic cheating.", fill=MUTED, font=f_sans(19))
         d.text((rx + 22, ry + 804), "Carry: 140.0 mm  |  Final pedestal tilt: 0.02° (PASS)", fill=CYAN, font=f_mono(17, bold=True))

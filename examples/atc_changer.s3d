@@ -53,7 +53,7 @@ _rib1 = box(6mm, 64mm, 5mm, round=1mm) | at(-54mm, 0, 68mm)
 _rib2 = box(6mm, 5mm, 64mm, round=1mm) | at(-54mm, 0, 68mm)
 cam_drum = (_drum | cut(_groove_a) | cut(_groove_b) | add(_rib1) | add(_rib2))
          | at(0, 0, -68mm) | rot(cam_deg, 0, 0) | at(0, 0, 68mm)
-         | mat("anodized_red", color=(0.86, 0.16, 0.18), metallic=0.68, roughness=0.28)
+         | mat("titanium", color=(0.50, 0.54, 0.59), metallic=0.88, roughness=0.26)
 
 // 4. Sliding Output Spline Shaft + Twin-Claw ATC Tool-Changer Arm
 // Built centered around origin, then rotated by arm_rot_x and translated by stroke_x!
@@ -71,7 +71,7 @@ _claw_b = cyl(r=16mm, h=16mm, round=2mm) | rot(0, 90, 0) | at(42mm, 0, -40mm)
 atc_arm = (_spline | add(_hub) | add(_beam) | add(_claw_t) | add(_claw_b))
         | rot(arm_rot_x, 0, 0)
         | at(stroke_x, 0, 68mm)
-        | mat("anodized_red", color=(0.92, 0.22, 0.16), metallic=0.62, roughness=0.26)
+        | mat("aluminum", color=(0.74, 0.77, 0.82), metallic=0.90, roughness=0.22)
 
 // 5. Two Distinct CNC BT40 Tool Holders Swapped by the ATC Arm
 // Tool A (Cyan collar + Titanium endmill) — starts Top (+40mm), swaps to Bottom (-40mm)
@@ -81,7 +81,7 @@ _ta_tip   = cyl(r=5.5mm, h=24mm, round=1mm) | rot(0, 90, 0) | at(66mm, 0, 40mm)
 tool_a = (_ta_shank | add(_ta_ring) | add(_ta_tip))
        | rot(arm_rot_x, 0, 0)
        | at(stroke_x, 0, 68mm)
-       | mat("anodized_cyan", color=(0.08, 0.86, 0.96), metallic=0.80, roughness=0.22)
+       | mat("copper", color=(0.74, 0.39, 0.22), metallic=0.88, roughness=0.24)
 
 // Tool B (Amber/Gold collar + Carbide drill) — starts Bottom (-40mm), swaps to Top (+40mm)
 _tb_shank = cyl(r=8.5mm, h=38mm, round=1.2mm) | rot(0, 90, 0) | at(32mm, 0, -40mm)
@@ -90,7 +90,7 @@ _tb_tip   = cone(r0=6.5mm, r1=1.5mm, h=24mm) | rot(0, 90, 0) | at(66mm, 0, -40mm
 tool_b = (_tb_shank | add(_tb_ring) | add(_tb_tip))
        | rot(arm_rot_x, 0, 0)
        | at(stroke_x, 0, 68mm)
-       | mat("anodized_gold", color=(0.98, 0.68, 0.12), metallic=0.86, roughness=0.22)
+       | mat("brass", color=(0.78, 0.63, 0.30), metallic=0.90, roughness=0.22)
 
 // Motion-Safety Contracts verified at EVERY frame by `solv3d animate --verify`
 ensures {

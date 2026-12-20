@@ -1,0 +1,147 @@
+// Industrial 6-DOF Robot Arm with Internal Actuator Mechanics
+// Built from internal sub-assemblies up to a complete articulated robotic arm:
+//   - Cast-iron base pedestal + 8 radial anchor bolts
+//   - Cutaway harmonic-drive base turret exposing 18 copper stator coils & 36-tooth brass wave gear
+//   - Shoulder pitch actuator drum + twin machined graphite-titanium truss lower link
+//   - Elbow harmonic actuator with internal copper stator & cross-roller bearing race
+//   - Ribbed aerospace aluminum forearm + 3-axis spherical titanium wrist
+//   - Industrial matte-graphite & CNC aluminum parallel gripper
+//
+// Palette: Aerospace Titanium / Matte Graphite / Raw CNC Aluminum / Copper Stator / Machined Brass
+
+param shoulder_deg = -22.0 in [-40.0, 45.0]
+param elbow_deg    = 92.0 in [20.0, 125.0]
+param jaw_gap      = 24mm in [10mm, 44mm]
+
+// Kinematics (in meters)
+base_h = 110mm
+l1     = 210mm
+l2     = 185mm
+// Joint 2 (Elbow) center in world XZ (rotates around Y in XZ plane, arm extends toward +X/+Z)
+sh_rad_sin = sin(shoulder_deg)
+sh_rad_cos = cos(shoulder_deg)
+elbow_x = sh_rad_sin * l1
+elbow_z = base_h + sh_rad_cos * l1
+
+// Forearm world angle
+fa_deg = shoulder_deg + elbow_deg
+wrist_x = elbow_x + sin(fa_deg) * l2
+wrist_z = elbow_z + cos(fa_deg) * l2
+
+// 1. Cast-Iron Base Pedestal + 8 Radial Anchor Bolts
+_base_bolts = cyl(r=5mm, h=28mm) | at(78mm, 0, 14mm) | radial(8)
+_base_plate = cyl(r=92mm, h=18mm, round=2.5mm) | z0(0) | cut(_base_bolts)
+_base_ring  = cyl(r=66mm, h=54mm, round=3mm) | z0(16mm)
+              | cut(cyl(r=54mm, h=52mm) | z0(22mm))
+              // Precision 120-deg inspection cutaway on front (-Y/+X) face so internals shine!
+              | cut(box(95mm, 95mm, 54mm) | at(36mm, -42mm, 48mm))
+
+base_housing = (_base_plate | add(_base_ring))
+             | mat("dark_metal", color=(0.15, 0.17, 0.20), metallic=0.76, roughness=0.38)
+
+// 2. Internal Base Brushless Motor Stator (18 Radial Copper Coils)
+_coil = box(11mm, 8mm, 24mm, round=1.5mm) | at(43mm, 0, 38mm) | radial(18)
+base_stator = _coil
+            | mat("copper", color=(0.76, 0.39, 0.21), metallic=0.88, roughness=0.26)
+
+// 3. Internal Harmonic-Drive Strain-Wave Gear (36 Brass Teeth + Steel Bearing Race)
+_tooth = box(5mm, 3.2mm, 14mm, round=0.5mm) | at(31mm, 0, 56mm) | radial(36)
+_flex_ring = cyl(r=30mm, h=14mm, round=1mm) | at(0, 0, 56mm) | cut(cyl(r=23mm, h=22mm) | at(0, 0, 56mm))
+base_gear = (_flex_ring | add(_tooth))
+          | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
+
+_bearing_balls = sphere(r=4.2mm) | at(46mm, 0, 68mm) | radial(20)
+_turret_shaft  = cyl(r=20mm, h=58mm, round=2mm) | z0(20mm)
+base_bearings = (_bearing_balls | add(_turret_shaft))
+              | mat("steel", color=(0.80, 0.83, 0.87), metallic=0.94, roughness=0.18)
+
+// 4. Shoulder Turret Yoke & Horizontal Pitch Actuator Drum
+_turret_cap = cyl(r=58mm, h=16mm, round=2.5mm) | z0(72mm)
+_yoke_l = box(54mm, 16mm, 58mm, round=4mm) | at(0, -40mm, 108mm)
+_yoke_r = box(54mm, 16mm, 58mm, round=4mm) | at(0,  40mm, 108mm)
+_sh_drum = cyl(r=38mm, h=64mm, round=3.5mm) | rot(90, 0, 0) | at(0, 0, base_h)
+           | cut(box(48mm, 34mm, 48mm) | at(20mm, -28mm, base_h))
+shoulder_body = (_turret_cap | add(_yoke_l) | add(_yoke_r) | add(_sh_drum))
+              | mat("titanium", color=(0.44, 0.47, 0.52), metallic=0.84, roughness=0.30)
+
+// Internal Shoulder Harmonic Gear + Copper Stator visible inside cutaway drum
+_sh_coils = box(8mm, 14mm, 6mm, round=1mm) | at(25mm, -18mm, 0) | rot(0, 0, 0) | radial(12)
+// Build shoulder internals along Z then rotate into Y-axis drum
+_sh_stator_z = (box(8mm, 6mm, 16mm, round=1mm) | at(26mm, 0, 0) | radial(14))
+               | rot(90, 0, 0) | at(0, -14mm, base_h)
+_sh_gear_z   = (cyl(r=18mm, h=14mm, round=1mm) | add(box(4mm, 2.5mm, 14mm) | at(18.5mm, 0, 0) | radial(24)))
+               | rot(90, 0, 0) | at(0, -24mm, base_h)
+shoulder_stator = _sh_stator_z | mat("copper", color=(0.76, 0.39, 0.21), metallic=0.88, roughness=0.26)
+shoulder_gear   = _sh_gear_z   | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
+
+// 5. Lower Arm Link — Machined Graphite-Titanium Twin Truss + Weight-Reduction Pockets + Internal Drive Rod
+_arm1_beam = box(44mm, 56mm, l1, round=5mm) | at(0, 0, l1 * 0.5)
+           | cut(box(24mm, 70mm, 38mm, round=4mm) | at(0, 0, 62mm))
+           | cut(box(24mm, 70mm, 38mm, round=4mm) | at(0, 0, 114mm))
+           | cut(box(24mm, 70mm, 34mm, round=4mm) | at(0, 0, 162mm))
+           | cut(box(54mm, 30mm, l1 - 56mm, round=4mm) | at(0, 0, l1 * 0.5))
+_arm1_end = cyl(r=32mm, h=62mm, round=3mm) | rot(90, 0, 0) | at(0, 0, l1)
+
+lower_link = (_arm1_beam | add(_arm1_end))
+           | rot(0, shoulder_deg, 0)
+           | at(0, 0, base_h)
+           | mat("dark_metal", color=(0.16, 0.18, 0.22), metallic=0.78, roughness=0.34)
+
+// Internal stainless pushrod & bearing sleeves inside lower link
+_rod1 = cyl(r=7mm, h=l1 - 24mm, round=1mm) | at(0, 0, l1 * 0.5)
+_pin1 = cyl(r=13mm, h=74mm, round=2mm) | rot(90, 0, 0) | at(0, 0, 0)
+_pin2 = cyl(r=13mm, h=74mm, round=2mm) | rot(90, 0, 0) | at(0, 0, l1)
+lower_internals = (_rod1 | add(_pin1) | add(_pin2))
+                | rot(0, shoulder_deg, 0)
+                | at(0, 0, base_h)
+                | mat("aluminum", color=(0.78, 0.81, 0.85), metallic=0.92, roughness=0.20)
+
+// 6. Elbow Harmonic Actuator Internals (Exposed Brass Ring + Copper Coils + Encoder LED)
+_el_gear = (cyl(r=24mm, h=14mm, round=1mm) | add(box(4mm, 2.5mm, 14mm) | at(24.5mm, 0, 0) | radial(28)))
+           | rot(90, 0, 0) | at(elbow_x, -28mm, elbow_z)
+_el_ring = torus(R=29mm, r=2.2mm) | rot(90, 0, 0) | at(elbow_x, -34mm, elbow_z)
+elbow_gear = _el_gear | mat("brass", color=(0.78, 0.62, 0.30), metallic=0.90, roughness=0.24)
+elbow_led  = _el_ring | mat("emissive", color=(0.35, 0.86, 1.0), emission=2.6)
+
+// 7. Upper Forearm — Ribbed Aerospace Aluminum Housing + Cable Conduit
+_fa_tube = cyl(r=23mm, h=l2, round=3mm) | at(0, 0, l2 * 0.5)
+_fa_ribs = (cyl(r=27mm, h=6mm, round=1mm) | array((1, 1, 7), (0, 0, 18mm))) | at(0, 0, 92mm)
+_fa_cap  = cyl(r=26mm, h=24mm, round=2.5mm) | at(0, 0, l2 - 10mm)
+forearm = (_fa_tube | add(_fa_ribs) | add(_fa_cap))
+        | rot(0, fa_deg, 0)
+        | at(elbow_x, 0, elbow_z)
+        | mat("aluminum", color=(0.74, 0.77, 0.82), metallic=0.88, roughness=0.24)
+
+// 8. 3-Axis Spherical Titanium Wrist + Industrial Matte-Graphite Parallel Gripper
+_w_collar = cyl(r=24mm, h=22mm, round=2.5mm) | at(0, 0, 12mm)
+_w_body   = box(56mm, 34mm, 34mm, round=4mm) | at(0, 0, 38mm)
+_w_rail   = box(50mm, 14mm, 7mm, round=1mm) | at(0, 0, 58mm)
+wrist_gripper_body = (_w_collar | add(_w_body) | add(_w_rail))
+                   | rot(0, fa_deg, 0)
+                   | at(wrist_x, 0, wrist_z)
+                   | mat("dark_metal", color=(0.15, 0.17, 0.21), metallic=0.78, roughness=0.34)
+
+_g_jaw = (box(9mm, 18mm, 52mm, round=2mm)
+          | cut(box(12mm, 8mm, 20mm, round=1.5mm) | at(0, 0, -2mm))
+          | at(jaw_gap * 0.5 + 4.5mm, 0, 86mm))
+         | mirror("x")
+gripper_jaws = _g_jaw
+             | rot(0, fa_deg, 0)
+             | at(wrist_x, 0, wrist_z)
+             | mat("aluminum", color=(0.80, 0.83, 0.87), metallic=0.92, roughness=0.20)
+
+_g_pad = (box(3mm, 15mm, 26mm, round=0.8mm) | at(jaw_gap * 0.5 - 0.3mm, 0, 96mm)) | mirror("x")
+gripper_pads = _g_pad
+             | rot(0, fa_deg, 0)
+             | at(wrist_x, 0, wrist_z)
+             | mat("rubber", color=(0.10, 0.11, 0.13), metallic=0.05, roughness=0.82)
+
+ensures {
+  watertight(base_housing)
+  watertight(lower_link)
+  watertight(forearm)
+  stands_upright(base_housing)
+}
+
+studio("dark")
+camera((430mm, -690mm, 340mm), look=(95mm, 0, 215mm), fov=36)

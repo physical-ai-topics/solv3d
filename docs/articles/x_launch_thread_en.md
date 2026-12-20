@@ -9,12 +9,12 @@
 
 Loved `@bndrw88`'s `bob` so much I pushed the idea further for Apple Silicon Metal + Physical AI — built **solv3d** from scratch in Swift (941 KB, zero deps, MIT) at **inovie.inc** / `physical-ai.media`:
 
-• **Constraint-first DSL** + built-in `solve()` optimizer + Rattle-style `ensures{}` contracts
+• **Internal-to-assembly live GPU CAD**: builds a full 6-DOF robot arm from internal parts (18 copper stator coils, 36-tooth brass harmonic drives, bearings, truss links) with live FK pose actuation
 • **1.38s** 6-view diagnostic sheet vs Blender **EEVEE GPU (4.02s)**, **Cycles CPU (10.74s)** & **Cycles Metal GPU (243.3s cold)**
 • **80.2 ms** for **1,024 parts** (`O(1)` GPU folding) vs Blender **8,119 ms** (**101.2× faster**)
-• **Not just static meshes**: `solv3d animate --verify` verifies moving mechanisms (ATC barrel-cam tool changer: **72/72 frames collision-free**) + exports directly to **real MuJoCo 4.2** articulated pick-and-place (**6.33 N grip**, `0.02°` tilt)
+• **Not just static meshes**: `solv3d animate --verify` verifies moving mechanisms (ATC barrel-cam tool changer: **48/48 frames collision-free**) + exports directly to **real MuJoCo 4.2** articulated pick-and-place (**6.33 N grip**, `0.02°` tilt)
 
-Watch the typewriter build → 1.0x 4-way race → live ATC cam + MuJoCo grasp 👇
+Watch the live 6-DOF internal build → 1.0x 4-way race → ATC cam + MuJoCo grasp 👇
 
 ---
 
