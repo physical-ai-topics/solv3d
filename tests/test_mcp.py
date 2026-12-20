@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""End-to-end verification test for solv3d-mcp.py over stdio JSON-RPC."""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MCP = os.path.join(ROOT, "mcp", "solv3d-mcp.py")
+
+proc = subprocess.Popen(
+    [sys.executable, MCP],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+)
+
+
+def rpc(method, params=None, req_id=1):
+    msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    proc.stdin.write(json.dumps(msg) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    return json.loads(line)
+
+
+try:
+    r0 = rpc("initialize", {}, 1)
+    assert r0["result"]["serverInfo"]["name"] == "solv3d", r0
+
+    r1 = rpc("tools/list", {}, 2)
+    tool_names = [t["name"] for t in r1["result"]["tools"]]
+    assert set(tool_names) >= {"spec", "eval", "diagnose", "render", "variants"}, tool_names
+
+    r2 = rpc("tools/call", {"name": "spec", "arguments": {}}, 3)
+    assert not r2["result"]["isError"]
+    assert "Constraint-First" in r2["result"]["content"][0]["text"]
+
+    script = """
+    base = box(80mm, 80mm, 12mm, round=2mm) | z0(0) | mat("aluminum")
+    pin  = cyl(r=12mm, h=40mm, round=2mm) | center_on(base) | mat("brass")
+    ensures {
+      watertight(base)
+      watertight(pin)
+      stands_upright(base)
+      no_intersection(base, pin)
+    }
+    """
+    r3 = rpc("tools/call", {"name": "eval", "arguments": {"script": script}}, 4)
+    assert not r3["result"]["isError"], r3
+    payload = json.loads(r3["result"]["content"][0]["text"])
+    assert payload["ok"] is True
+    assert payload["diagnostics"]["all_contracts_passed"] is True
+
+    r4 = rpc("tools/call", {"name": "diagnose", "arguments": {"script": script}}, 5)
+    assert not r4["result"]["isError"], r4
+    assert len(r4["result"]["content"]) == 2
+    assert r4["result"]["content"][1]["type"] == "image"
+
+    print("MCP end-to-end test PASSED (initialize, tools/list, spec, eval+contracts, diagnose 6-view GPU image)")
+finally:
+    proc.terminate()
+    proc.wait(timeout=5)

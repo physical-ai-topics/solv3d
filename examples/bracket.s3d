@@ -1,0 +1,35 @@
+// Example 4: 3D-Printable Mechanical Pipe Wall Bracket
+// Demonstrates:
+// - Batch hole cutting with `at=[...]`
+// - Smooth filleting between perpendicular plates (strength ribs)
+// - 3D-printability contracts: overhang ratio & min wall thickness
+
+param pipe_d = 25mm in [18mm, 40mm]
+param thick  = 8mm
+
+_base_plate = box(92mm, 54mm, thick, round=2mm) | z0(0)
+_vert_plate = box(12mm, 54mm, 68mm, round=2mm) | at(-38mm, 0, 34mm)
+_rib        = box(56mm, 8mm, 48mm, round=2mm) | at(-12mm, 0, 24mm)
+
+_screw_hole = cyl(r=3.2mm, h=20mm)
+_pipe_hole  = cyl(r=pipe_d * 0.5, h=80mm) | rot(90, 0, 0) | at(8mm, 0, 38mm)
+_collar     = cyl(r=pipe_d * 0.5 + 8mm, h=42mm, round=2mm) | rot(90, 0, 0) | at(8mm, 0, 38mm)
+
+bracket = _base_plate
+        | smooth_add(_vert_plate, k=6mm)
+        | smooth_add(_rib, k=5mm)
+        | smooth_add(_collar, k=5mm)
+        | cut(_pipe_hole)
+        | cut(_screw_hole, at=[(32mm, 16mm, 4mm), (32mm, -16mm, 4mm), (-16mm, 16mm, 4mm), (-16mm, -16mm, 4mm)])
+        | mat("anodized_orange", color=(0.92, 0.36, 0.10), metallic=0.15, roughness=0.38)
+
+ensures {
+  watertight(bracket)
+  stands_upright(bracket)
+  components(bracket) == 1
+  overhang(bracket) <= 0.35
+  min_wall(bracket) >= 3.5mm
+}
+
+studio("cool")
+camera((135mm, -165mm, 115mm), look=(0, 0, 30mm), fov=35)

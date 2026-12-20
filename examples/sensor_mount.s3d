@@ -1,0 +1,65 @@
+// Example 5: Physical AI — LiDAR + Stereo Camera Robot Sensor Mount
+// Demonstrates:
+// - Real robotics hardware prototyping: aluminum mounting rail + angled stereo camera bay + top LiDAR pedestal
+// - Radial M3 mounting holes, cable pass-through slot, constraint stacking, and 3D-print + stability contracts
+
+param base_w = 110mm
+param mast_h = 62mm
+
+// Base plate with 4 corner M4 mounting holes (fits standard 2020 extrusion / robot deck)
+_m4_hole = cyl(r=2.3mm, h=18mm)
+base_plate = box(base_w, 64mm, 10mm, round=2.5mm)
+           | z0(0)
+           | cut(_m4_hole, at=[(44mm, 22mm, 5mm), (-44mm, 22mm, 5mm), (44mm, -22mm, 5mm), (-44mm, -22mm, 5mm)])
+           | cut(box(26mm, 16mm, 20mm, round=3mm) | at(0, 6mm, 5mm))
+           | mat("carbon")
+
+// Hollow central electronics/cable mast centered on base plate
+mast = box(46mm, 34mm, mast_h, round=4mm)
+     | center_on(base_plate)
+     | cut(box(24mm, 18mm, mast_h + 10mm, round=3mm) | at(0, 0, base_plate.max.z + mast_h * 0.5))
+     | mat("dark_metal")
+
+// Front stereo camera housing attached cleanly to -Y side of mast (e.g., RealSense / ZED style)
+_cam_lens = cyl(r=9mm, h=14mm) | rot(90, 0, 0)
+cam_bar = box(96mm, 24mm, 26mm, round=4mm)
+        | attach(mast.side("-Y"), overlap=4mm, offset=(0, 0, 6mm))
+        | cut(_cam_lens, at=[(-30mm, -28mm, base_plate.max.z + mast_h * 0.5 + 6mm), (30mm, -28mm, base_plate.max.z + mast_h * 0.5 + 6mm)])
+        | mat("aluminum")
+
+// Dual camera optical lenses
+_lens_one = cyl(r=8.2mm, h=5mm, round=1mm) | rot(90, 0, 0) | at(30mm, cam_bar.min.y + 1mm, cam_bar.center.z)
+lenses = _lens_one
+       | mirror("x")
+       | mat("anodized_blue", color=(0.08, 0.16, 0.34), metallic=0.85, roughness=0.08)
+
+// Top LiDAR pedestal deck centered on mast
+lidar_deck = cyl(r=38mm, h=8mm, round=2mm)
+           | center_on(mast)
+           | mat("anodized_orange")
+
+// Spinning 360-degree 3D LiDAR puck resting on deck
+lidar_body = cyl(r=32mm, h=30mm, round=3mm)
+           | center_on(lidar_deck)
+           | mat("dark_metal")
+
+lidar_window = cyl(r=32.4mm, h=14mm)
+             | align(lidar_body, axis="xyz")
+             | mat("anodized_blue", color=(0.06, 0.08, 0.14), metallic=0.92, roughness=0.06)
+
+lidar_ring = torus(R=31mm, r=1.8mm)
+           | at(0, 0, lidar_body.max.z - 2mm)
+           | mat("emissive", color=(0.15, 0.95, 0.65), emission=4.0)
+
+ensures {
+  watertight(base_plate)
+  watertight(mast)
+  watertight(cam_bar)
+  watertight(lidar_deck)
+  stands_upright(base_plate)
+  stands_upright(mast)
+  no_intersection(base_plate, lidar_deck)
+}
+
+studio("cool")
+camera((195mm, -245mm, 175mm), look=(0, -4mm, 62mm), fov=35)

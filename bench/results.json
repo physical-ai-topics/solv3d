@@ -1,0 +1,62 @@
+{
+  "bracket": {
+    "metal_init_ms": 22.36,
+    "parse_and_eval_ms": 9.93,
+    "diagnostics_ms": 5.09,
+    "gpu_6view_sheet_1200x600_ms": 45.26,
+    "gpu_beauty_1280x720_ms": 312.63,
+    "gpu_glb_export_ms": 27.82,
+    "gpu": "Apple M4",
+    "glb_triangles": 33000,
+    "all_contracts_passed": true,
+    "runs": 3
+  },
+  "robot_gripper": {
+    "metal_init_ms": 21.71,
+    "parse_and_eval_ms": 18.95,
+    "diagnostics_ms": 31.36,
+    "gpu_6view_sheet_1200x600_ms": 63.42,
+    "gpu_beauty_1280x720_ms": 504.36,
+    "gpu_glb_export_ms": 87.03,
+    "gpu": "Apple M4",
+    "glb_triangles": 128424,
+    "all_contracts_passed": true,
+    "runs": 3
+  },
+  "desk_lamp": {
+    "metal_init_ms": 21.88,
+    "parse_and_eval_ms": 4.44,
+    "diagnostics_ms": 28.68,
+    "gpu_6view_sheet_1200x600_ms": 38.92,
+    "gpu_beauty_1280x720_ms": 300.26,
+    "gpu_glb_export_ms": 135.11,
+    "gpu": "Apple M4",
+    "glb_triangles": 184568,
+    "all_contracts_passed": true,
+    "runs": 3
+  },
+  "sensor_mount": {
+    "metal_init_ms": 22.25,
+    "parse_and_eval_ms": 17.36,
+    "diagnostics_ms": 38.81,
+    "gpu_6view_sheet_1200x600_ms": 88.61,
+    "gpu_beauty_1280x720_ms": 679.76,
+    "gpu_glb_export_ms": 83.45,
+    "gpu": "Apple M4",
+    "glb_triangles": 131744,
+    "all_contracts_passed": true,
+    "runs": 3
+  },
+  "mug": {
+    "metal_init_ms": 22.19,
+    "parse_and_eval_ms": 1761.33,
+    "diagnostics_ms": 8.22,
+    "gpu_6view_sheet_1200x600_ms": 24.46,
+    "gpu_beauty_1280x720_ms": 188.02,
+    "gpu_glb_export_ms": 31.43,
+    "gpu": "Apple M4",
+    "glb_triangles": 46828,
+    "all_contracts_passed": true,
+    "runs": 3
+  }
+}

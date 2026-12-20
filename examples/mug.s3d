@@ -1,0 +1,41 @@
+// Example 1: Ceramic Coffee Mug on Walnut Table
+// Demonstrates:
+// 1. Constraint-first placement: rest_on(table.top), attach(body.side("+X"))
+// 2. Smooth SDF fusion: smooth_add() for seamless ceramic handle join (100% watertight)
+// 3. Auto-optimization: solve(cup_r, cup_h) automatically sizes the mug to target solid volume!
+// 4. Rattle-style ensures{} contracts: verifies watertightness, stability, wall thickness, no intersection
+
+param cup_r = 42mm in [34mm, 58mm]
+param cup_h = 98mm in [72mm, 130mm]
+param wall  = 6mm
+
+table = box(360mm, 280mm, 18mm, round=3mm) | z0(-18mm) | mat("walnut")
+
+_outer = cyl(r=cup_r, h=cup_h, round=4mm) | rest_on(table.top)
+_inner = cyl(r=cup_r - wall, h=cup_h + 20mm) | z0(_outer.min.z + wall + 2mm)
+_body  = _outer | cut(_inner)
+
+_handle = torus(R=26mm, r=6.5mm)
+        | rot(90, 0, 0)
+        | attach(_body.side("+X"), overlap=10mm, offset=(0, 0, 2mm))
+        | cut(_inner)
+
+mug = _body
+    | smooth_add(_handle, k=6mm)
+    | mat("ceramic", color=(0.95, 0.92, 0.86), roughness=0.14)
+
+solve(cup_r, cup_h) {
+  volume(mug) == 175ml
+  height(mug) == 104mm
+  stands_upright(mug)
+}
+
+ensures {
+  watertight(mug)
+  stands_upright(mug)
+  no_intersection(mug, table)
+  min_wall(mug) >= 3.5mm
+}
+
+studio("warm")
+camera((200mm, -240mm, 185mm), look=(10mm, 0mm, 48mm), fov=34)

@@ -1,0 +1,65 @@
+// Example 2: Physical AI — 2-Finger Parallel Robot Gripper Assembly
+// Demonstrates:
+// - Mirror symmetry, radial flange bolt patterns, constraint-based mechanical assembly
+// - Automatic clearance & stability verification via ensures{}
+
+param finger_gap = 28mm in [14mm, 52mm]
+param finger_len = 68mm in [45mm, 95mm]
+
+// ISO-style wrist mounting flange with 6 radial M4 bolt holes
+_bolt_hole = cyl(r=2.4mm, h=20mm) | at(22mm, 0, 0) | radial(6)
+flange = cyl(r=32mm, h=12mm, round=1.5mm)
+       | z0(0)
+       | cut(_bolt_hole)
+       | cut(cyl(r=9mm, h=20mm))
+       | mat("titanium")
+
+// Main actuator housing centered on flange
+housing = box(84mm, 44mm, 46mm, round=5mm)
+        | center_on(flange)
+        | cut(box(66mm, 14mm, 14mm) | at(0, 0, flange.max.z + 44mm))
+        | mat("anodized_blue", color=(0.14, 0.36, 0.78), metallic=0.82, roughness=0.28)
+
+// Linear guide rail sitting flush on top of housing
+rail = box(76mm, 18mm, 8mm, round=1mm)
+     | center_on(housing)
+     | mat("steel")
+
+// Side servo motor cap attached cleanly to -X side of housing
+servo_cap = cyl(r=16mm, h=14mm, round=2mm)
+          | rot(0, 90, 0)
+          | attach(housing.side("-X"), overlap=2mm)
+          | mat("dark_metal")
+
+// Status LED ring on front face
+led = box(24mm, 4mm, 4mm, round=1mm)
+    | attach(housing.side("-Y"), overlap=1.5mm, offset=(0, 0, 10mm))
+    | mat("emissive", color=(0.18, 0.92, 1.0), emission=4.5)
+
+// Symmetrical precision fingers (mirrored along X)
+_finger_one = box(12mm, 24mm, finger_len, round=2.5mm)
+            | at(finger_gap * 0.5 + 6mm, 0, rail.max.z + finger_len * 0.5 - 1mm)
+            | cut(box(14mm, 10mm, 26mm, round=2mm) | at(finger_gap * 0.5 + 6mm, 0, rail.max.z + finger_len * 0.45))
+
+fingers = _finger_one
+        | mirror("x")
+        | mat("aluminum")
+
+// High-friction TPU rubber grip pads on inner jaw faces
+_pad_one = box(3.5mm, 20mm, 34mm, round=1mm)
+         | at(finger_gap * 0.5 - 0.5mm, 0, rail.max.z + finger_len - 19mm)
+
+pads = _pad_one
+     | mirror("x")
+     | mat("anodized_orange", color=(0.95, 0.38, 0.10), metallic=0.1, roughness=0.75)
+
+ensures {
+  watertight(flange)
+  watertight(housing)
+  watertight(fingers)
+  stands_upright(flange)
+  stands_upright(housing)
+}
+
+studio("cool")
+camera((155mm, -190mm, 145mm), look=(0, 0, 62mm), fov=35)

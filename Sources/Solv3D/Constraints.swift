@@ -1,0 +1,762 @@
+import Foundation
+import simd
+
+// MARK: - Anchor & Part Values
+
+public struct Anchor: Sendable {
+    public let point: Vec3
+    public let normal: Vec3
+    public let sourcePart: String
+    public let sourceAABB: AABB
+}
+
+public struct PartObj: Sendable {
+    public let name: String
+    public let node: SDFNode
+    public let aabb: AABB
+    public let isHelper: Bool
+    public let materialIndex: Int32
+    public let warnings: [String]
+}
+
+public struct CameraConfig: Sendable {
+    public var eye: Vec3?
+    public var look: Vec3?
+    public var fov: Float = 36.0
+}
+
+public struct LightConfig: Sendable {
+    public var pos: Vec3
+    public var color: Vec3
+    public var power: Float
+}
+
+public struct RenderSettings: Sendable {
+    public var width: Int = 1024
+    public var height: Int = 768
+    public var spp: Int = 4
+    public var studio: String = "warm"
+}
+
+public struct EvaluatedScene: Sendable {
+    public let parts: [PartObj]
+    public let partsByName: [String: PartObj]
+    public let materials: [MaterialDef]
+    public let params: [String: Double]
+    public let paramRanges: [String: (Double, Double)]
+    public let camera: CameraConfig
+    public let lights: [LightConfig]
+    public let renderSettings: RenderSettings
+    public let warnings: [String]
+    public let solveBlocks: [SolveBlock]
+    public let ensuresClauses: [ConstraintClause]
+
+    public var visibleParts: [PartObj] {
+        parts.filter { !$0.isHelper }
+    }
+
+    public var combinedNode: SDFNode? {
+        let vis = visibleParts
+        guard var acc = vis.first?.node else { return nil }
+        for p in vis.dropFirst() {
+            acc = .union(acc, p.node, k: 0)
+        }
+        return acc
+    }
+
+    public var sceneAABB: AABB {
+        var b = AABB.empty
+        for p in visibleParts {
+            b = b.union(p.aabb)
+        }
+        return b
+    }
+}
+
+enum RuntimeValue {
+    case number(Double)
+    case string(String)
+    case bool(Bool)
+    case vec3(Vec3)
+    case list([RuntimeValue])
+    case shape(SDFNode, AABB, Int32)
+    case anchor(Anchor)
+}
+
+// MARK: - Scene Evaluator & Constraint Resolver
+
+public final class SceneEvaluator {
+    private var env: [String: RuntimeValue] = [:]
+    private var parts: [PartObj] = []
+    private var partsByName: [String: PartObj] = [:]
+    private var materials: [MaterialDef] = [MaterialDef()]
+    private var params: [String: Double] = [:]
+    private var paramRanges: [String: (Double, Double)] = [:]
+    private var camera = CameraConfig()
+    private var lights: [LightConfig] = []
+    private var renderSettings = RenderSettings()
+    private var warnings: [String] = []
+    private var solveBlocks: [SolveBlock] = []
+    private var ensuresClauses: [ConstraintClause] = []
+
+    public init() {}
+
+    public func evaluate(program: Program, paramOverrides: [String: Double] = [:]) throws -> EvaluatedScene {
+        env.removeAll()
+        parts.removeAll()
+        partsByName.removeAll()
+        materials = [MaterialDef()]
+        params.removeAll()
+        paramRanges.removeAll()
+        camera = CameraConfig()
+        lights.removeAll()
+        renderSettings = RenderSettings()
+        warnings.removeAll()
+        solveBlocks.removeAll()
+        ensuresClauses.removeAll()
+
+        env["pi"] = .number(Double.pi)
+
+        for stmt in program.statements {
+            switch stmt {
+            case let .param(decl):
+                let defVal = try expectNumber(try evalExpr(decl.defaultExpr), loc: decl.loc)
+                let val = paramOverrides[decl.name] ?? defVal
+                params[decl.name] = val
+                env[decl.name] = .number(val)
+                if let minE = decl.minExpr, let maxE = decl.maxExpr {
+                    let lo = try expectNumber(try evalExpr(minE), loc: decl.loc)
+                    let hi = try expectNumber(try evalExpr(maxE), loc: decl.loc)
+                    paramRanges[decl.name] = (lo, hi)
+                } else {
+                    paramRanges[decl.name] = (val * 0.4, val * 1.8 + 1e-4)
+                }
+
+            case let .assign(name, expr, _):
+                let val = try evalExpr(expr)
+                env[name] = val
+                if case let .shape(node, aabb, matIdx) = val {
+                    let isHelper = name.hasPrefix("_")
+                    let p = PartObj(name: name, node: node, aabb: aabb, isHelper: isHelper, materialIndex: matIdx, warnings: [])
+                    // Replace if already assigned
+                    if let idx = parts.firstIndex(where: { $0.name == name }) {
+                        parts[idx] = p
+                    } else {
+                        parts.append(p)
+                    }
+                    partsByName[name] = p
+                }
+
+            case let .directive(name, args, loc):
+                try handleDirective(name, args: args, loc: loc)
+
+            case let .solve(block):
+                solveBlocks.append(block)
+
+            case let .ensures(clauses, _):
+                ensuresClauses.append(contentsOf: clauses)
+            }
+        }
+
+        return EvaluatedScene(
+            parts: parts,
+            partsByName: partsByName,
+            materials: materials,
+            params: params,
+            paramRanges: paramRanges,
+            camera: camera,
+            lights: lights,
+            renderSettings: renderSettings,
+            warnings: warnings,
+            solveBlocks: solveBlocks,
+            ensuresClauses: ensuresClauses
+        )
+    }
+
+    private func handleDirective(_ name: String, args: [CallArg], loc: SourceLoc) throws {
+        switch name {
+        case "camera":
+            let vals = try evalArgs(args)
+            if let eyeV = vals.pos(0) ?? vals.named("at") ?? vals.named("pos") {
+                camera.eye = try expectVec3(eyeV, loc: loc)
+            }
+            if let lookV = vals.pos(1) ?? vals.named("look") ?? vals.named("target") {
+                camera.look = try expectVec3(lookV, loc: loc)
+            }
+            if let fovV = vals.named("fov") ?? vals.pos(2) {
+                camera.fov = Float(try expectNumber(fovV, loc: loc))
+            }
+        case "light":
+            let vals = try evalArgs(args)
+            let pos = try expectVec3(vals.named("at") ?? vals.pos(0) ?? .vec3(Vec3(0.6, -0.6, 1.0)), loc: loc)
+            let col = vals.named("color").flatMap { try? expectVec3($0, loc: loc) } ?? Vec3(1, 0.96, 0.90)
+            let power = Float(try vals.named("power").map { try expectNumber($0, loc: loc) } ?? 1.5)
+            lights.append(LightConfig(pos: pos, color: col, power: power))
+        case "studio":
+            let vals = try evalArgs(args)
+            if let s = vals.pos(0) ?? vals.named("preset"), case let .string(preset) = s {
+                renderSettings.studio = preset
+            }
+        case "render":
+            let vals = try evalArgs(args)
+            if let sz = vals.named("size") {
+                if case let .list(arr) = sz, arr.count >= 2 {
+                    renderSettings.width = Int(try expectNumber(arr[0], loc: loc))
+                    renderSettings.height = Int(try expectNumber(arr[1], loc: loc))
+                } else if case let .vec3(v) = sz {
+                    renderSettings.width = Int(v.x)
+                    renderSettings.height = Int(v.y)
+                }
+            }
+            if let spp = vals.named("spp") {
+                renderSettings.spp = max(1, Int(try expectNumber(spp, loc: loc)))
+            }
+        default:
+            warnings.append("line \(loc.line): unknown directive '\(name)'")
+        }
+    }
+
+    private struct EvalArgs {
+        let positional: [RuntimeValue]
+        let namedMap: [String: RuntimeValue]
+        func pos(_ i: Int) -> RuntimeValue? { i < positional.count ? positional[i] : nil }
+        func named(_ k: String) -> RuntimeValue? { namedMap[k] }
+    }
+
+    private func evalArgs(_ args: [CallArg]) throws -> EvalArgs {
+        var pos: [RuntimeValue] = []
+        var map: [String: RuntimeValue] = [:]
+        for a in args {
+            let v = try evalExpr(a.value)
+            if let n = a.name { map[n] = v } else { pos.append(v) }
+        }
+        return EvalArgs(positional: pos, namedMap: map)
+    }
+
+    private func evalExpr(_ expr: Expr) throws -> RuntimeValue {
+        switch expr {
+        case let .number(v, _): return .number(v)
+        case let .string(s, _): return .string(s)
+        case let .bool(b, _): return .bool(b)
+        case let .ident(name, loc):
+            guard let v = env[name] else {
+                throw DSLError("undefined identifier '\(name)'", loc: loc, hint: "define '\(name)' before using it")
+            }
+            return v
+        case let .tuple(items, loc):
+            let vals = try items.map { try evalExpr($0) }
+            if vals.count == 3,
+               case let .number(x) = vals[0],
+               case let .number(y) = vals[1],
+               case let .number(z) = vals[2] {
+                return .vec3(Vec3(Float(x), Float(y), Float(z)))
+            }
+            if vals.count == 2,
+               case .number = vals[0],
+               case .number = vals[1] {
+                return .list(vals)
+            }
+            if vals.isEmpty { throw DSLError("empty tuple", loc: loc) }
+            return .list(vals)
+        case let .list(items, _):
+            return .list(try items.map { try evalExpr($0) })
+        case let .unary(op, e, loc):
+            let v = try evalExpr(e)
+            switch v {
+            case let .number(n): return .number(op == "-" ? -n : n)
+            case let .vec3(vec): return .vec3(op == "-" ? -vec : vec)
+            default: throw DSLError("cannot apply unary '\(op)' to value", loc: loc)
+            }
+        case let .binary(op, l, r, loc):
+            let lv = try evalExpr(l), rv = try evalExpr(r)
+            if case let .number(a) = lv, case let .number(b) = rv {
+                switch op {
+                case "+": return .number(a + b)
+                case "-": return .number(a - b)
+                case "*": return .number(a * b)
+                case "/":
+                    if abs(b) < 1e-12 { throw DSLError("division by zero", loc: loc) }
+                    return .number(a / b)
+                default: break
+                }
+            }
+            if case let .vec3(a) = lv, case let .vec3(b) = rv {
+                switch op {
+                case "+": return .vec3(a + b)
+                case "-": return .vec3(a - b)
+                default: break
+                }
+            }
+            if case let .vec3(a) = lv, case let .number(b) = rv {
+                if op == "*" { return .vec3(a * Float(b)) }
+                if op == "/" { return .vec3(a / Float(b)) }
+            }
+            throw DSLError("invalid operands for '\(op)'", loc: loc)
+
+        case let .call(name, args, loc):
+            return try evalCall(name, args: args, loc: loc)
+
+        case let .member(objExpr, member, loc):
+            let obj = try evalExpr(objExpr)
+            return try evalMember(obj, member: member, loc: loc)
+
+        case let .methodCall(objExpr, method, args, loc):
+            let obj = try evalExpr(objExpr)
+            return try evalMethodCall(obj, method: method, args: args, loc: loc)
+
+        case let .pipe(lhsExpr, opName, args, loc):
+            let lhs = try evalExpr(lhsExpr)
+            guard case let .shape(node, aabb, matIdx) = lhs else {
+                throw DSLError("'| \(opName)' requires a 3D shape on the left", loc: loc)
+            }
+            return try applyPipeOp(node: node, aabb: aabb, matIdx: matIdx, op: opName, args: args, loc: loc)
+        }
+    }
+
+    private func evalCall(_ name: String, args: [CallArg], loc: SourceLoc) throws -> RuntimeValue {
+        let a = try evalArgs(args)
+        switch name {
+        // Math helpers
+        case "sin": return .number(sin(try expectNumber(a.pos(0), loc: loc) * .pi / 180.0))
+        case "cos": return .number(cos(try expectNumber(a.pos(0), loc: loc) * .pi / 180.0))
+        case "sqrt": return .number(sqrt(max(0, try expectNumber(a.pos(0), loc: loc))))
+        case "abs": return .number(abs(try expectNumber(a.pos(0), loc: loc)))
+        case "min": return .number(min(try expectNumber(a.pos(0), loc: loc), try expectNumber(a.pos(1), loc: loc)))
+        case "max": return .number(max(try expectNumber(a.pos(0), loc: loc), try expectNumber(a.pos(1), loc: loc)))
+
+        // 3D Primitives
+        case "box":
+            let sx = Float(try expectNumber(a.named("x") ?? a.named("w") ?? a.pos(0), loc: loc))
+            let sy = Float(try expectNumber(a.named("y") ?? a.named("d") ?? a.pos(1) ?? a.pos(0), loc: loc))
+            let sz = Float(try expectNumber(a.named("z") ?? a.named("h") ?? a.pos(2) ?? a.pos(0), loc: loc))
+            let rd = Float(try a.named("round").map { try expectNumber($0, loc: loc) } ?? 0)
+            let half = simd_max(Vec3(sx, sy, sz) * 0.5 - Vec3(repeating: rd), Vec3(repeating: 1e-5))
+            var node: SDFNode = .box(halfSize: half, round: rd)
+            var bb = node.conservativeAABB()
+            if let z0v = a.named("z0") {
+                let z0 = Float(try expectNumber(z0v, loc: loc))
+                let dz = z0 - bb.min.z
+                (node, bb) = translateNode(node, bb, Vec3(0, 0, dz))
+            }
+            if let atv = a.named("at") {
+                let p = try expectVec3(atv, loc: loc)
+                (node, bb) = translateNode(node, bb, p)
+            }
+            return .shape(node, bb, 0)
+
+        case "sphere":
+            let r = Float(try expectNumber(a.named("r") ?? a.pos(0), loc: loc))
+            var node: SDFNode = .sphere(radius: max(r, 1e-5))
+            var bb = node.conservativeAABB()
+            if let atv = a.named("at") {
+                (node, bb) = translateNode(node, bb, try expectVec3(atv, loc: loc))
+            }
+            return .shape(node, bb, 0)
+
+        case "cyl", "cylinder":
+            let r = Float(try expectNumber(a.named("r") ?? a.pos(0), loc: loc))
+            let h = Float(try expectNumber(a.named("h") ?? a.pos(1), loc: loc))
+            let rd = Float(try a.named("round").map { try expectNumber($0, loc: loc) } ?? 0)
+            var node: SDFNode = .cylinder(radius: max(r - rd, 1e-5), halfHeight: max(h * 0.5 - rd, 1e-5), round: rd)
+            var bb = node.conservativeAABB()
+            if let z0v = a.named("z0") {
+                let z0 = Float(try expectNumber(z0v, loc: loc))
+                (node, bb) = translateNode(node, bb, Vec3(0, 0, z0 - bb.min.z))
+            }
+            if let atv = a.named("at") {
+                (node, bb) = translateNode(node, bb, try expectVec3(atv, loc: loc))
+            }
+            return .shape(node, bb, 0)
+
+        case "cone":
+            let r0 = Float(try expectNumber(a.named("r0") ?? a.pos(0), loc: loc))
+            let r1 = Float(try expectNumber(a.named("r1") ?? a.pos(1), loc: loc))
+            let h = Float(try expectNumber(a.named("h") ?? a.pos(2), loc: loc))
+            var node: SDFNode = .cone(r0: max(r0, 1e-5), r1: max(r1, 0), halfHeight: max(h * 0.5, 1e-5))
+            var bb = node.conservativeAABB()
+            if let z0v = a.named("z0") {
+                let z0 = Float(try expectNumber(z0v, loc: loc))
+                (node, bb) = translateNode(node, bb, Vec3(0, 0, z0 - bb.min.z))
+            }
+            return .shape(node, bb, 0)
+
+        case "torus":
+            let R = Float(try expectNumber(a.named("R") ?? a.named("major") ?? a.pos(0), loc: loc))
+            let r = Float(try expectNumber(a.named("r") ?? a.named("minor") ?? a.pos(1), loc: loc))
+            let node: SDFNode = .torus(majorR: max(R, 1e-5), minorR: max(r, 1e-5))
+            return .shape(node, node.conservativeAABB(), 0)
+
+        case "capsule", "tube":
+            let p0 = try expectVec3(a.named("from") ?? a.named("a") ?? a.pos(0), loc: loc)
+            let p1 = try expectVec3(a.named("to") ?? a.named("b") ?? a.pos(1), loc: loc)
+            let r = Float(try expectNumber(a.named("r") ?? a.pos(2), loc: loc))
+            let node: SDFNode = .capsule(a: p0, b: p1, radius: max(r, 1e-5))
+            return .shape(node, node.conservativeAABB(), 0)
+
+        case "hex":
+            let r = Float(try expectNumber(a.named("r") ?? a.pos(0), loc: loc))
+            let h = Float(try expectNumber(a.named("h") ?? a.pos(1), loc: loc))
+            let node: SDFNode = .hexPrism(radius: max(r, 1e-5), halfHeight: max(h * 0.5, 1e-5))
+            return .shape(node, node.conservativeAABB(), 0)
+
+        default:
+            throw DSLError("unknown function '\(name)'", loc: loc, hint: "available shapes: box, cyl, cone, sphere, torus, capsule, hex")
+        }
+    }
+
+    private func evalMember(_ obj: RuntimeValue, member: String, loc: SourceLoc) throws -> RuntimeValue {
+        switch obj {
+        case let .shape(_, aabb, _):
+            switch member {
+            case "top":
+                return .anchor(Anchor(point: Vec3(aabb.center.x, aabb.center.y, aabb.max.z), normal: Vec3(0, 0, 1), sourcePart: "", sourceAABB: aabb))
+            case "bottom":
+                return .anchor(Anchor(point: Vec3(aabb.center.x, aabb.center.y, aabb.min.z), normal: Vec3(0, 0, -1), sourcePart: "", sourceAABB: aabb))
+            case "center":
+                return .vec3(aabb.center)
+            case "min":
+                return .vec3(aabb.min)
+            case "max":
+                return .vec3(aabb.max)
+            case "size":
+                return .vec3(aabb.size)
+            case "height":
+                return .number(Double(aabb.size.z))
+            case "width":
+                return .number(Double(aabb.size.x))
+            case "depth":
+                return .number(Double(aabb.size.y))
+            default:
+                throw DSLError("unknown shape member '.\(member)'", loc: loc, hint: "use .top, .bottom, .center, .min, .max, .size, .side(\"+X\")")
+            }
+        case let .vec3(v):
+            switch member {
+            case "x": return .number(Double(v.x))
+            case "y": return .number(Double(v.y))
+            case "z": return .number(Double(v.z))
+            default: throw DSLError("unknown vector member '.\(member)'", loc: loc)
+            }
+        case let .anchor(anc):
+            switch member {
+            case "x": return .number(Double(anc.point.x))
+            case "y": return .number(Double(anc.point.y))
+            case "z": return .number(Double(anc.point.z))
+            case "point": return .vec3(anc.point)
+            default: throw DSLError("unknown anchor member '.\(member)'", loc: loc)
+            }
+        default:
+            throw DSLError("cannot access '.\(member)' on this value", loc: loc)
+        }
+    }
+
+    private func evalMethodCall(_ obj: RuntimeValue, method: String, args: [CallArg], loc: SourceLoc) throws -> RuntimeValue {
+        guard case let .shape(_, aabb, _) = obj else {
+            throw DSLError("method '.\(method)()' requires a shape", loc: loc)
+        }
+        let a = try evalArgs(args)
+        if method == "side" {
+            guard let sv = a.pos(0), case let .string(dirStr) = sv else {
+                throw DSLError(".side() expects direction string like \"+X\", \"-X\", \"+Y\", \"-Y\", \"+Z\", \"-Z\"", loc: loc)
+            }
+            let c = aabb.center
+            switch dirStr.uppercased() {
+            case "+X", "X", "RIGHT":
+                return .anchor(Anchor(point: Vec3(aabb.max.x, c.y, c.z), normal: Vec3(1, 0, 0), sourcePart: "", sourceAABB: aabb))
+            case "-X", "LEFT":
+                return .anchor(Anchor(point: Vec3(aabb.min.x, c.y, c.z), normal: Vec3(-1, 0, 0), sourcePart: "", sourceAABB: aabb))
+            case "+Y", "Y", "BACK":
+                return .anchor(Anchor(point: Vec3(c.x, aabb.max.y, c.z), normal: Vec3(0, 1, 0), sourcePart: "", sourceAABB: aabb))
+            case "-Y", "FRONT":
+                return .anchor(Anchor(point: Vec3(c.x, aabb.min.y, c.z), normal: Vec3(0, -1, 0), sourcePart: "", sourceAABB: aabb))
+            case "+Z", "Z", "TOP":
+                return .anchor(Anchor(point: Vec3(c.x, c.y, aabb.max.z), normal: Vec3(0, 0, 1), sourcePart: "", sourceAABB: aabb))
+            case "-Z", "BOTTOM":
+                return .anchor(Anchor(point: Vec3(c.x, c.y, aabb.min.z), normal: Vec3(0, 0, -1), sourcePart: "", sourceAABB: aabb))
+            default:
+                throw DSLError("invalid side '\(dirStr)'", loc: loc, hint: "use +X, -X, +Y, -Y, +Z, -Z")
+            }
+        }
+        throw DSLError("unknown shape method '.\(method)()'", loc: loc)
+    }
+
+    // MARK: - Pipeline Operators (Transforms, Booleans, Constraints, Materials)
+
+    private func applyPipeOp(
+        node: SDFNode,
+        aabb: AABB,
+        matIdx: Int32,
+        op: String,
+        args: [CallArg],
+        loc: SourceLoc
+    ) throws -> RuntimeValue {
+        let a = try evalArgs(args)
+        switch op {
+        case "at", "move", "translate":
+            let offset: Vec3
+            if let v0 = a.pos(0), case let .vec3(vec) = v0 {
+                offset = vec
+            } else {
+                let x = Float(try a.pos(0).map { try expectNumber($0, loc: loc) } ?? 0)
+                let y = Float(try a.pos(1).map { try expectNumber($0, loc: loc) } ?? 0)
+                let z = Float(try a.pos(2).map { try expectNumber($0, loc: loc) } ?? 0)
+                offset = Vec3(x, y, z)
+            }
+            let (n, bb) = translateNode(node, aabb, offset)
+            return .shape(n, bb, matIdx)
+
+        case "z0":
+            let targetZ = Float(try expectNumber(a.pos(0), loc: loc))
+            let (n, bb) = translateNode(node, aabb, Vec3(0, 0, targetZ - aabb.min.z))
+            return .shape(n, bb, matIdx)
+
+        case "rot", "rotate":
+            let rx = Float(try a.pos(0).map { try expectNumber($0, loc: loc) } ?? 0)
+            let ry = Float(try a.pos(1).map { try expectNumber($0, loc: loc) } ?? 0)
+            let rz = Float(try a.pos(2).map { try expectNumber($0, loc: loc) } ?? 0)
+            let m = Mat4Util.rotationXYZ(Vec3(rx, ry, rz))
+            let inv = simd_inverse(m)
+            let n: SDFNode = .transform(node, matrix: m, invMatrix: inv, uniformScale: 1.0)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        case "scale":
+            let s = Float(try expectNumber(a.pos(0), loc: loc))
+            let safeS = max(abs(s), 1e-4)
+            let m = Mat4Util.scale(Vec3(repeating: safeS))
+            let inv = Mat4Util.scale(Vec3(repeating: 1.0 / safeS))
+            let n: SDFNode = .transform(node, matrix: m, invMatrix: inv, uniformScale: safeS)
+            return .shape(n, aabb.transformed(by: m), matIdx)
+
+        case "fillet", "round":
+            let r = Float(try expectNumber(a.pos(0), loc: loc))
+            let n: SDFNode = .round(node, radius: r)
+            return .shape(n, aabb.expanded(by: r), matIdx)
+
+        case "shell":
+            let t = Float(try expectNumber(a.pos(0), loc: loc))
+            let n: SDFNode = .shell(node, thickness: max(t, 1e-4))
+            return .shape(n, aabb.expanded(by: t * 0.5), matIdx)
+
+        case "mirror":
+            var mask: Int32 = 1
+            if let s = a.pos(0), case let .string(str) = s {
+                mask = 0
+                let up = str.uppercased()
+                if up.contains("X") { mask |= 1 }
+                if up.contains("Y") { mask |= 2 }
+                if up.contains("Z") { mask |= 4 }
+            }
+            let n: SDFNode = .mirror(node, axisMask: mask)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        case "radial":
+            let count = Int32(try expectNumber(a.pos(0), loc: loc))
+            let n: SDFNode = .radial(node, count: max(count, 1))
+            return .shape(n, n.exactAABB(), matIdx)
+
+        case "twist":
+            let degPerM = Float(try expectNumber(a.pos(0), loc: loc))
+            let n: SDFNode = .twist(node, amount: degPerM * .pi / 180.0)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        case "bend":
+            let degPerM = Float(try expectNumber(a.pos(0), loc: loc))
+            let n: SDFNode = .bend(node, amount: degPerM * .pi / 180.0)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        case "array":
+            let step = try expectVec3(a.named("step") ?? a.pos(0), loc: loc)
+            let count = try expectVec3(a.named("count") ?? a.pos(1), loc: loc)
+            let n: SDFNode = .repeatLinear(node, step: step, count: count)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        // MARK: - Booleans (with optional `at=[...]` batch placement!)
+        case "add", "union", "smooth_add":
+            let k = Float(try a.named("k").map { try expectNumber($0, loc: loc) } ?? (op == "smooth_add" ? 0.005 : 0.0))
+            guard let targetVal = a.pos(0), case let .shape(other, otherBB, _) = targetVal else {
+                throw DSLError("'\(op)' requires a shape argument", loc: loc)
+            }
+            let instances = try expandInstances(other, otherBB, atArg: a.named("at"), loc: loc)
+            var curN = node
+            var curBB = aabb
+            for (instN, instBB) in instances {
+                curN = .union(curN, instN, k: k)
+                curBB = curBB.union(instBB).expanded(by: k * 0.25)
+            }
+            return .shape(curN, curBB, matIdx)
+
+        case "cut", "sub", "smooth_cut":
+            let k = Float(try a.named("k").map { try expectNumber($0, loc: loc) } ?? (op == "smooth_cut" ? 0.004 : 0.0))
+            guard let targetVal = a.pos(0), case let .shape(other, otherBB, _) = targetVal else {
+                throw DSLError("'\(op)' requires a shape argument", loc: loc)
+            }
+            let instances = try expandInstances(other, otherBB, atArg: a.named("at"), loc: loc)
+            var curN = node
+            for (instN, instBB) in instances {
+                if !aabb.overlaps(instBB.expanded(by: k + 1e-4)) {
+                    warnings.append("line \(loc.line): cut() tool does not overlap target shape (missed cut)")
+                }
+                curN = .subtract(curN, instN, k: k)
+            }
+            return .shape(curN, curN.exactAABB(), matIdx)
+
+        case "intersect", "smooth_intersect":
+            let k = Float(try a.named("k").map { try expectNumber($0, loc: loc) } ?? (op == "smooth_intersect" ? 0.004 : 0.0))
+            guard let targetVal = a.pos(0), case let .shape(other, _, _) = targetVal else {
+                throw DSLError("'\(op)' requires a shape argument", loc: loc)
+            }
+            let n: SDFNode = .intersect(node, other, k: k)
+            return .shape(n, n.exactAABB(), matIdx)
+
+        // MARK: - Constraint-First Placement Operators!
+        case "rest_on":
+            let targetZ: Float
+            if let v = a.pos(0) {
+                switch v {
+                case let .shape(_, tbb, _): targetZ = tbb.max.z
+                case let .anchor(anc): targetZ = anc.point.z
+                case let .number(z): targetZ = Float(z)
+                default: throw DSLError("rest_on() expects a shape, anchor (e.g. table.top), or number", loc: loc)
+                }
+            } else {
+                targetZ = 0
+            }
+            let offset = Float(try a.named("offset").map { try expectNumber($0, loc: loc) } ?? 0)
+            let dz = (targetZ + offset) - aabb.min.z
+            let (n, bb) = translateNode(node, aabb, Vec3(0, 0, dz))
+            return .shape(n, bb, matIdx)
+
+        case "under":
+            guard let v = a.pos(0) else { throw DSLError("under() expects a shape or anchor", loc: loc) }
+            let targetZ: Float
+            switch v {
+            case let .shape(_, tbb, _): targetZ = tbb.min.z
+            case let .anchor(anc): targetZ = anc.point.z
+            case let .number(z): targetZ = Float(z)
+            default: throw DSLError("under() expects a shape or anchor", loc: loc)
+            }
+            let offset = Float(try a.named("offset").map { try expectNumber($0, loc: loc) } ?? 0)
+            let dz = (targetZ - offset) - aabb.max.z
+            let (n, bb) = translateNode(node, aabb, Vec3(0, 0, dz))
+            return .shape(n, bb, matIdx)
+
+        case "center_on":
+            guard let v = a.pos(0) else { throw DSLError("center_on() expects a shape or anchor", loc: loc) }
+            let tCenter: Vec3
+            let tTop: Float
+            switch v {
+            case let .shape(_, tbb, _):
+                tCenter = tbb.center; tTop = tbb.max.z
+            case let .anchor(anc):
+                tCenter = anc.point; tTop = anc.point.z
+            default:
+                throw DSLError("center_on() expects a shape or anchor", loc: loc)
+            }
+            let delta = Vec3(tCenter.x - aabb.center.x, tCenter.y - aabb.center.y, tTop - aabb.min.z)
+            let (n, bb) = translateNode(node, aabb, delta)
+            return .shape(n, bb, matIdx)
+
+        case "align":
+            guard let v = a.pos(0) else { throw DSLError("align() expects a target shape or anchor", loc: loc) }
+            let tc: Vec3
+            switch v {
+            case let .shape(_, tbb, _): tc = tbb.center
+            case let .anchor(anc): tc = anc.point
+            case let .vec3(p): tc = p
+            default: throw DSLError("align() expects a shape, anchor, or point", loc: loc)
+            }
+            var axisStr = "xy"
+            if let ax = a.named("axis") ?? a.pos(1), case let .string(s) = ax { axisStr = s.lowercased() }
+            var delta = Vec3.zero
+            if axisStr.contains("x") { delta.x = tc.x - aabb.center.x }
+            if axisStr.contains("y") { delta.y = tc.y - aabb.center.y }
+            if axisStr.contains("z") { delta.z = tc.z - aabb.center.z }
+            let (n, bb) = translateNode(node, aabb, delta)
+            return .shape(n, bb, matIdx)
+
+        case "attach":
+            guard let v = a.pos(0), case let .anchor(anc) = v else {
+                throw DSLError("attach() requires an anchor like body.side(\"+X\") or body.top", loc: loc)
+            }
+            let overlap = Float(try a.named("overlap").map { try expectNumber($0, loc: loc) } ?? 0.0)
+            let extraOffset = try a.named("offset").map { try expectVec3($0, loc: loc) } ?? .zero
+            // Align my center along tangent axes, and snap my opposite face onto anchor.point shifted inward by overlap
+            let myHalf = aabb.halfSize
+            let targetCenter = anc.point + anc.normal * (abs(simd_dot(anc.normal, myHalf)) - overlap) + extraOffset
+            let delta = targetCenter - aabb.center
+            let (n, bb) = translateNode(node, aabb, delta)
+            return .shape(n, bb, matIdx)
+
+        // MARK: - Materials
+        case "mat", "material":
+            var m = MaterialDef()
+            if let p0 = a.pos(0), case let .string(presetName) = p0 {
+                if let preset = MaterialDef.preset(presetName) {
+                    m = preset
+                } else {
+                    m.name = presetName
+                    warnings.append("line \(loc.line): unknown material preset '\(presetName)', using default")
+                }
+            }
+            if let c = a.named("color") {
+                m.color = MaterialDef.srgbToLinear(try expectVec3(c, loc: loc))
+            }
+            if let met = a.named("metallic") { m.metallic = clamp(Float(try expectNumber(met, loc: loc)), 0, 1) }
+            if let rgh = a.named("roughness") { m.roughness = clamp(Float(try expectNumber(rgh, loc: loc)), 0.04, 1) }
+            if let em = a.named("emission") { m.emission = max(0, Float(try expectNumber(em, loc: loc))) }
+            if let pat = a.named("pattern"), case let .string(ps) = pat {
+                switch ps.lowercased() {
+                case "wood": m.pattern = 1
+                case "checker", "carbon": m.pattern = 2
+                case "brushed": m.pattern = 3
+                case "marble": m.pattern = 4
+                case "grid": m.pattern = 5
+                default: m.pattern = 0
+                }
+            }
+            let idx = Int32(materials.count)
+            materials.append(m)
+            return .shape(.material(node, matIndex: idx), aabb, idx)
+
+        default:
+            throw DSLError("unknown pipeline operator '\(op)'", loc: loc, hint: "check `solv3d spec` for supported operators")
+        }
+    }
+
+    private func expandInstances(_ node: SDFNode, _ bb: AABB, atArg: RuntimeValue?, loc: SourceLoc) throws -> [(SDFNode, AABB)] {
+        guard let atArg else { return [(node, bb)] }
+        if case let .vec3(p) = atArg {
+            return [translateNode(node, bb, p)]
+        }
+        if case let .list(items) = atArg {
+            return try items.map { item in
+                let p = try expectVec3(item, loc: loc)
+                return translateNode(node, bb, p)
+            }
+        }
+        throw DSLError("'at=' expects a point (x,y,z) or list of points", loc: loc)
+    }
+
+    private func translateNode(_ node: SDFNode, _ aabb: AABB, _ delta: Vec3) -> (SDFNode, AABB) {
+        if simd_length(delta) < 1e-7 { return (node, aabb) }
+        let m = Mat4Util.translation(delta)
+        let inv = Mat4Util.translation(-delta)
+        let n: SDFNode = .transform(node, matrix: m, invMatrix: inv, uniformScale: 1.0)
+        return (n, AABB(min: aabb.min + delta, max: aabb.max + delta))
+    }
+
+    private func expectNumber(_ val: RuntimeValue?, loc: SourceLoc) throws -> Double {
+        guard let val else { throw DSLError("missing required numeric argument", loc: loc) }
+        if case let .number(n) = val { return n }
+        throw DSLError("expected number", loc: loc)
+    }
+
+    private func expectVec3(_ val: RuntimeValue?, loc: SourceLoc) throws -> Vec3 {
+        guard let val else { throw DSLError("missing required 3D vector argument", loc: loc) }
+        if case let .vec3(v) = val { return v }
+        if case let .list(arr) = val, arr.count == 3,
+           case let .number(x) = arr[0], case let .number(y) = arr[1], case let .number(z) = arr[2] {
+            return Vec3(Float(x), Float(y), Float(z))
+        }
+        throw DSLError("expected 3D vector (x, y, z)", loc: loc)
+    }
+}
