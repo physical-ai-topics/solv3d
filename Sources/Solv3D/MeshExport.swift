@@ -227,14 +227,14 @@ public enum MeshExporter {
         let t0 = monotonicSeconds()
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
         var meshes = try scene.visibleParts.map { part in
-            if ["glb","gltf"].contains(ext), let pattern = part.disjointArray {
+            if ["glb","gltf"].contains(ext), scene.renderSettings.rig?.parts.contains(part.name) != true, let pattern = part.disjointArray {
                 var mesh = try extractMesh(part: pattern.prototype, metal: metal, resolution: resolution)
                 mesh.offsets = try pattern.offsets()
                 return mesh
             }
             return try extractMesh(part: part, metal: metal, resolution: resolution)
         }
-        if ["glb","obj","gltf"].contains(ext) {
+        if ["glb","obj","gltf","fbx"].contains(ext) {
             meshes = try meshes.map { try $0.mapped(scene.materials[Int($0.materialIndex)].surface) }
         }
         let url = URL(fileURLWithPath: path)
@@ -244,6 +244,11 @@ public enum MeshExporter {
         case "glb", "gltf":
             let data = try encodeGLB(meshes:meshes,materials:scene.materials,jsonOnly:ext == "gltf",stage:includeStage ? scene : nil)
             try data.write(to:url,options:.atomic)
+        case "fbx":
+            try BinaryFBX.encode(meshes,scene).write(to:url,options:.atomic)
+        case "step","stp":
+            var step = FacetedSTEP()
+            try step.encode(meshes).write(to:url,options:.atomic)
         case "ply","off","3mf","wrl","x3d","amf":
             try PortableMesh.encode(meshes,format:ext).write(to:url,options:.atomic)
         case "stl":
@@ -410,6 +415,18 @@ public enum MeshExporter {
                 accessors.append(["bufferView":bufferViews.count, "componentType":5126,"count":m.uv.count,"type":"VEC2"])
                 bufferViews.append(["buffer":0,"byteOffset":start,"byteLength":bin.count-start,"target":34962])
             }
+            if let rig=stage?.renderSettings.rig,rig.parts.contains(m.name) {
+                let weights=m.positions.map { rig.bind($0) }
+                func attribute<T>(_ name:String,_ array:[T],_ kind:Int) {
+                    let start=bin.count
+                    array.withUnsafeBytes { bin.append(contentsOf:$0) }
+                    attributes[name]=accessors.count
+                    accessors.append(["bufferView":bufferViews.count,"componentType":kind,"count":array.count,"type":"VEC4"])
+                    bufferViews.append(["buffer":0,"byteOffset":start,"byteLength":bin.count-start,"target":34962])
+                }
+                attribute("JOINTS_0",weights.map(\.joints),5123)
+                attribute("WEIGHTS_0",weights.map(\.weights),5126)
+            }
             // Indices
             pad4(&bin)
             let idxOffset = bin.count
@@ -440,7 +457,9 @@ public enum MeshExporter {
                 ]]
             ])
             if m.offsets.isEmpty {
-                nodes.append(["name": m.name, "mesh": meshIdx])
+                var node: [String:Any] = ["name": m.name, "mesh": meshIdx]
+                if attributes["JOINTS_0"] != nil { node["skin"]=0 }
+                nodes.append(node)
             } else {
                 for (index, offset) in m.offsets.enumerated() {
                     let t = toYUp(offset)
@@ -505,10 +524,15 @@ public enum MeshExporter {
             stageInfo = try MotionClip.appendStage(stage, clip:motion, nodes:&nodes, data:&bin,
                 views:&bufferViews, accessors:&accessors, extensions:&extensions)
         }
+        let base=meshes.reduce(0) { $0 + ($1.indices.isEmpty ? 0 : max(1,$1.offsets.count)) }
+        let roots=nodes.indices.filter { index in
+            guard let rig=stage?.renderSettings.rig else { return true }
+            return index<=base || index>=base+rig.bones.count
+        }
         var gltf: [String: Any] = [
             "asset": ["version": "2.0", "generator": "solv3d"],
             "scene": 0,
-            "scenes": [["nodes": Array(0..<nodes.count)]],
+            "scenes": [["nodes": roots]],
             "nodes": nodes,
             "meshes": gltfMeshes,
             "materials": gltfMaterials,

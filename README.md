@@ -53,9 +53,24 @@ swift build -c release
 
 These commands run without Python, Blender or FFmpeg. Open the last file in a glTF animation viewer to inspect the five-second assembly and joint sequence. GLB clips record part transforms and a moving camera. Use MP4 when the shape itself changes. [Examples, test procedure and limits](docs/validation.md#native-surfaces-and-motion).
 
+### Characters and weather
+
+Start with the [walker](examples/walker.s3d), [fox](examples/field_fox.s3d), [bird](examples/wing.s3d) or [custom fin](examples/fin.s3d). These commands use the standalone CLI.
+
+```sh
+.build/release/solv3d animate --param t=0:1 --frames 25 --fps 24 --motions walk,run,idle,wave,jump --out out/moves.glb examples/walker.s3d
+.build/release/solv3d animate --param t=0:1 --frames 24 --fps 24 --size 512x400 --spp 4 --blur 0.5 --steps 3 --out out/wing.gif examples/wing.s3d
+.build/release/solv3d render --shutter t=0:0.05 --steps 6 --spp 4 --size 640x512 --out out/field.png examples/weather_station.s3d
+.build/release/solv3d eval --native-exchange --export out/walker.fbx examples/walker.s3d
+```
+
+The templates fit bones to neutral bounds and blend up to four joint weights per vertex. Use `rig("custom")`, `bone()` and `pose()` for other shapes. Geometry checks use the neutral pose. Skinned animation cannot pass through the rigid motion verifier. [Validation and limits](docs/validation.md#characters-and-weather).
+
+Use `sky()` or a 2:1 Radiance panorama with `hdri("day.hdr")`. The native tracer supports wind, fur, grass, rain, snow and fog. GIF, Y4M and numbered PNG frames need no encoder. MP4 uses FFmpeg.
+
 ### Mechanical modeling and exchange
 
-Try a [spur gear](examples/drive_gear.s3d), a [loft with a swept rib](examples/loft_adapter.s3d) or a [Bézier cable](examples/cable_route.s3d). The Swift CLI exports GLB, glTF, OBJ, STL, 3MF, PLY, OFF, AMF, X3D, WRL, URDF and MJCF directly. Inspection, STEP, IGES, BREP, USDA, USDZ and DAE use an optional Python environment.
+Try a [spur gear](examples/drive_gear.s3d), a [loft with a swept rib](examples/loft_adapter.s3d) or a [Bézier cable](examples/cable_route.s3d). The Swift CLI exports GLB, glTF, OBJ, STL, 3MF, PLY, OFF, AMF, X3D, WRL, URDF and MJCF directly. For faceted STEP or binary FBX add `--native-exchange`. Inspection, analytic STEP, IGES, BREP, USDA, USDZ and DAE use an optional Python environment.
 
 ```sh
 swift build -c release
@@ -65,11 +80,13 @@ python3.12 -m venv .cad-venv
 .build/release/solv3d inspect out/drive.step --export out/drive.glb
 ```
 
-CAD output uses Open CASCADE and checks solid count, dimensions and volume after reading the file back. Smooth blends and deformations require mesh export. [Supported operations and formats](docs/validation.md#solid-and-mesh-exchange).
+Default CAD output uses Open CASCADE and checks solid count, dimensions and volume after reading the file back. Smooth blends and deformations require mesh export. [Supported operations and formats](docs/validation.md#solid-and-mesh-exchange).
 
 With Blender installed, `--export out/arm.blend` and `--export out/arm.fbx` turn the robot's links into a rigid armature. Use `render --engine cycles --out out/arm.png --spp 32` for optional CPU path tracing. [Blender setup and joint verification](docs/validation.md#blender).
 
 ### Platforms
+
+On macOS, run `tools/build_compact_macos.sh` for a single locally signed CLI at `out/compact/solv3d`. Use `solv3d licenses` to read bundled notices.
 
 The Swift CLI uses Metal on supported Macs and a CPU preview on Windows and Linux. All three platforms include the CPU path tracer. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
 
@@ -183,7 +200,7 @@ Add `mcp/solv3d-mcp.py` to Claude Code, Cursor, Claude Desktop, or any MCP clien
 claude mcp add -s user solv3d -- python3 /path/to/solv3d/mcp/solv3d-mcp.py
 ```
 
-Exposed MCP tools include `inspect`, `grasp`, `verify_motion`, `spec`, `eval`, `diagnose`, `render`, `variants`.
+Exposed MCP tools include `export_clip`, `inspect`, `grasp`, `verify_motion`, `spec`, `eval`, `diagnose`, `render`, `variants`.
 
 ## Launch archive
 

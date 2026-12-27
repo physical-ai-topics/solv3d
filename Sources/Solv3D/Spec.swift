@@ -99,6 +99,24 @@ public enum SpecText {
     - `camera((0,-1,1),look=(0,0,0),focus=1.41,aperture=2mm)` # lens radius and focal distance
     - `studio("warm" | "cool" | "dark" | "daylight")`
 
+    - `rig("human",motion="walk",phase=t,travel=0.58)` after neutral parts. Optional parts=["suit","boots"].
+      Human T-pose faces -Y. Bird (wings across Y) and quadruped face +X. Feet near Z=0.
+      Motions: rest, idle, walk, run, jump, human wave or bird flap. Phase is cycles, travel is metres.
+      Add `pose("head",rotation=(0,0,20))` for local XYZ degrees. One rig per scene, incompatible with link.
+      Render or export animated GLB/glTF. Checks only see neutral geometry. Omit --verify for skins.
+      Use `--motions walk,run,idle` to bundle named actions into one GLB sharing a skin.
+      For custom rigs declare `rig("custom")`, then `bone("root",head=(0,0,0),tip=(0,0,1))`.
+      Children specify parent="root". Use pose() for each local rotation. Append bones to templates too.
+    - `| fur(length=15mm,width=0.6mm,density=20000,curl=0.35,seed=2)` or `| grass(length=40mm)`.
+      Density in strands per square metre. Placement uses the rest surface. Grass grows on upward faces.
+    - `sky(sun=(-1,-1,1),haze=2)` or `hdri("sky.hdr",rotation=30,strength=1)` (local 2:1 Radiance RGBE).
+    - `wind((2,0,0),time=t)`, `rain(count=1500,size=0.6mm,speed=7,wet=0.8)`, `snow(count=800)`,
+      `fog(density=0.2,color=(0.2,0.3,0.4))`. Weather and strands are native trace effects only.
+    - `render --shutter t=0:0.2 --steps 8 --out blur.png model.s3d` integrates independent parameter states.
+      For video use `animate --param t=0:1 --blur 0.5 --steps 4 --out movie.mp4 model.s3d` (FFmpeg).
+      Use .gif, .y4m or .png (numbered sequence) to write frames without FFmpeg.
+    - `eval --native-exchange --export part.step --export part.fbx model.s3d` uses faceted STEP and
+      binary FBX with rest skeleton/weights. Omit this flag for analytic STEP with Open CASCADE.
     - `link("base", parts=["stand"])` then `link("arm", parent="base", parts=["bar"], joint="hinge", axis=(0,0,1), limits=(-90,90))`
     Origin/axis are world-space at joint zero. A slide uses metres, a hinge uses degrees.
     CLI exit 1 indicates an error, 2 indicates failed checks. Volume measures solid material.

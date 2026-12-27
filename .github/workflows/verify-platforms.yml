@@ -54,6 +54,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = swift build -c release --show-bin-path
           $env:SOLV3D = Join-Path $bin $(if ($IsWindows) { 'solv3d.exe' } else { 'solv3d' })
+          python tests/test_studio.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_surface.py -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_engine.py -v

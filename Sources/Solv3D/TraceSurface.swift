@@ -38,7 +38,7 @@ struct TraceSurface {
 
     init(
         hit: TriangleTree.Hit, face: TriangleTree.Triangle, mesh: ExtractedMesh, material: MaterialDef,
-        maps: [String: Picture], direction: Vec3, point: Vec3
+        maps: [String: Picture], direction: Vec3, point: Vec3, wet: Float = 0
     ) {
         let i = Int(mesh.indices[face.first])
         let j = Int(mesh.indices[face.first + 1])
@@ -94,6 +94,11 @@ struct TraceSurface {
             let vein: Float = 0.92 + 0.08 * sin(wave)
             base *= vein
         default: break
+        }
+        if wet > 0 {
+            let f = wet * clamp((n.z - 0.3) / 0.7, 0, 1)
+            r = mix(r, 0.065, f)
+            base *= 1 - 0.42 * f
         }
         n = outside ? n : -n
         normal = simd_dot(n, direction) < 0 ? n : geometric

@@ -37,6 +37,8 @@ public struct LightConfig: Equatable, Sendable {
 }
 
 public struct RenderSettings: Sendable {
+    var weather = Weather()
+    var rig: AutoRig?
     public var width: Int = 1024
     public var height: Int = 768
     public var spp: Int = 4
@@ -58,7 +60,7 @@ public struct EvaluatedScene: Sendable {
     public let ensuresClauses: [ConstraintClause]
 
     var needsTrace: Bool {
-        camera.aperture > 0 || lights.count > 1 || lights.contains { $0.radius > 0 } ||
+        renderSettings.rig != nil || renderSettings.weather.active || camera.aperture > 0 || lights.count > 1 || lights.contains { $0.radius > 0 } ||
         visibleParts.contains { materials[Int($0.materialIndex)].surface.advanced }
     }
 
@@ -152,6 +154,7 @@ public final class SceneEvaluator {
                 let val = try evalExpr(expr)
                 env[name] = val
                 if case let .shape(node, aabb, matIdx) = val {
+                    if renderSettings.rig?.parts.contains(name)==true { throw DSLError("define rig after part assignments") }
                     let isHelper = name.hasPrefix("_")
                     let p = PartObj(name: name, node: node, aabb: aabb, isHelper: isHelper, materialIndex: matIdx, warnings: [])
                     // Replace if already assigned
@@ -192,7 +195,9 @@ public final class SceneEvaluator {
                                hint: "available parts: " + parts.map(\.name).joined(separator: ", "))
             }
         }
+        if renderSettings.rig?.bones.isEmpty == true { throw DSLError("custom rig needs a root bone") }
         if !links.isEmpty {
+            guard renderSettings.rig == nil else { throw DSLError("choose either link or rig for the scene") }
             let assigned = links.flatMap { $0.parts }
             guard Set(assigned).count == assigned.count,
                   Set(assigned) == Set(parts.filter { !$0.isHelper }.map { $0.name }) else {
@@ -294,6 +299,105 @@ public final class SceneEvaluator {
             for point in locations {
                 lights.append(LightConfig(pos:try expectVec3(point,loc:loc),color:col,power:power,radius:radius))
             }
+        case "rig":
+            let a=try evalArgs(args)
+            guard renderSettings.rig==nil, case let .string(kind)? = a.pos(0) ?? a.named("kind"),
+                  case let .string(motion) = a.named("motion") ?? .string("rest") else {
+                throw DSLError("use one rig with a named template and motion",loc:loc)
+            }
+            var selected=parts.filter { !$0.isHelper }
+            if let value=a.named("parts") {
+                guard case let .list(items)=value else { throw DSLError("expected part names",loc:loc) }
+                selected=try items.map {
+                    guard case let .string(key)=$0,let p=partsByName[key],!p.isHelper else {
+                        throw DSLError("unknown rig part",loc:loc)
+                    }
+                    return p
+                }
+            }
+            guard !selected.isEmpty else { throw DSLError("place rig after its parts",loc:loc) }
+            let box=selected.reduce(AABB.empty) { $0.union($1.aabb) }
+            let phase=Float(try expectNumber(a.named("phase") ?? .number(0),loc:loc))
+            let travel=Float(try expectNumber(a.named("travel") ?? .number(0),loc:loc))
+            renderSettings.rig=try AutoRig(kind:kind,parts:Set(selected.map(\.name)),bounds:box,motion:motion,phase:phase,travel:travel)
+            warnings.append("rig poses affect trace and skinned GLB/glTF. Geometry checks use the neutral shape.")
+        case "bone":
+            let a = try evalArgs(args)
+            guard var rig = renderSettings.rig, case let .string(id)? = a.pos(0) else {
+                throw DSLError("declare rig before bone", loc: loc)
+            }
+            var parent: String?
+            if let item = a.named("parent") {
+                guard case let .string(key) = item else { throw DSLError("expected parent bone name",loc:loc) }
+                parent = key
+            }
+            try rig.addBone(id, parent: parent, head: expectVec3(a.named("head"),loc:loc),
+                            tip: expectVec3(a.named("tip"),loc:loc))
+            renderSettings.rig = rig
+        case "pose":
+            let a=try evalArgs(args)
+            guard var rig=renderSettings.rig, case let .string(id)?=a.pos(0),
+                  let i=rig.bones.firstIndex(where:{$0.name==id}) else {
+                throw DSLError("pose needs a joint in the current rig",loc:loc)
+            }
+            let rotation=try expectVec3(a.named("rotation") ?? a.pos(1),loc:loc)
+            guard simd_length(rotation)<100000 else { throw DSLError("invalid pose rotation",loc:loc) }
+            rig.angles[i] += rotation
+            renderSettings.rig=rig
+        case "wind", "rain", "snow", "fog", "sky", "hdri":
+            let a = try evalArgs(args)
+            var w = renderSettings.weather
+            func number(_ key: String,_ d: Float,_ range: ClosedRange<Float>,_ positional: Int? = nil) throws -> Float {
+                let v = a.named(key) ?? positional.flatMap { a.pos($0) }
+                guard let v else { return d }
+                let f = Float(try expectNumber(v,loc:loc))
+                guard range.contains(f) else { throw DSLError("invalid " + name + " " + key,loc:loc) }
+                return f
+            }
+            func vector(_ key: String,_ d:Vec3,_ pos:Int? = nil) throws -> Vec3 {
+                let value=a.named(key) ?? pos.flatMap { a.pos($0) }
+                guard let value else { return d }
+                let v=try expectVec3(value,loc:loc)
+                guard simd_length(v)<=1000 else { throw DSLError("invalid " + key,loc:loc) }
+                return v
+            }
+            w.time = try number("time",w.time,-100000...100000)
+            switch name {
+            case "wind": w.wind = try vector("velocity",.zero,0)
+            case "fog":
+                w.fog = try number("density",0.35,0...10000,0)
+                w.tint = try vector("color",w.tint)
+                guard w.tint.min()>=0 else { throw DSLError("negative fog color",loc:loc) }
+            case "hdri":
+                guard case let .string(path)? = a.pos(0) ?? a.named("path"), !path.isEmpty,
+                      !path.hasPrefix("/"), !path.contains("\\"), !path.split(separator:"/").contains("..") else {
+                    throw DSLError("expected a local HDR panorama",loc:loc)
+                }
+                let root=(assetRoot ?? URL(fileURLWithPath:FileManager.default.currentDirectoryPath)).standardizedFileURL.resolvingSymlinksInPath()
+                let url=root.appendingPathComponent(path).standardizedFileURL.resolvingSymlinksInPath()
+                guard url.pathComponents.starts(with:root.pathComponents), url.pathExtension.lowercased()=="hdr",
+                    FileManager.default.isReadableFile(atPath:url.path), w.sun==nil else { throw DSLError("use one sky or a local .hdr file",loc:loc) }
+                w.map=url
+                w.intensity=try number("strength",1,0...100)
+                w.rotation=try number("rotation",0,-3600...3600) * .pi / 180
+            case "sky":
+                let sun=try vector("sun",Vec3(-1,1,1),0)
+                guard w.map==nil, sun.z>0 else { throw DSLError("use a single sky with sun above horizon",loc:loc) }
+                w.sun=unit(sun)
+                w.intensity=try number("strength",1,0...100)
+                w.haze=try number("haze",2,0...20)
+            default:
+                let rain = name=="rain"
+                guard let count=Int(exactly:try number("count",1000,0...50000,0)) else { throw DSLError("expected integer count",loc:loc) }
+                let size = try number("size",rain ? 0.00055 : 0.003,0.000001...1)
+                let speed = try number("speed",rain ? 7 : 1,0.01...100)
+                let particles=Weather.Precipitation(count:count,size:size,speed:speed)
+                if rain {
+                    w.rain=particles
+                    w.wet=try number("wet",0.8,0...1)
+                } else { w.snow=particles }
+            }
+            renderSettings.weather=w
         case "studio":
             let vals = try evalArgs(args)
             if let s = vals.pos(0) ?? vals.named("preset"), case let .string(preset) = s {
@@ -971,6 +1075,23 @@ public final class SceneEvaluator {
             return .shape(n, bb, matIdx)
 
         // MARK: - Materials
+        case "fur","grass":
+            func positive(_ key:String, _ fallback:Double, _ limits: ClosedRange<Float>) throws -> Float {
+                let v=Float(try expectNumber(a.named(key) ?? .number(fallback),loc:loc))
+                guard limits.contains(v) else { throw DSLError("invalid fibre " + key,loc:loc) }
+                return v
+            }
+            let grass=op=="grass"
+            let length=try positive("length",grass ? 0.04 : 0.015,0.000001...10)
+            let density=try positive("density",20000,0.01...1e10)
+            let width=try positive("width",Double(length)*(grass ? 0.055:0.035),0.0000001...length)
+            let curl=try positive("curl",grass ? 0:0.35,0...3)
+            guard let seed=UInt32(exactly:try expectNumber(a.named("seed") ?? .number(1),loc:loc)) else { throw DSLError("invalid strand seed",loc:loc) }
+            var m=materials[Int(matIdx)]
+            m.surface.fur=Strands(length:length,density:density,width:width,curl:curl,grass:grass,seed:seed)
+            let index=Int32(materials.count)
+            materials.append(m)
+            return .shape(.material(node,matIndex:index),aabb,index)
         case "unwrap", "uv":
             var m = materials[Int(matIdx)]
             guard case let .string(mode) = a.named("mode") ?? a.pos(0) ?? .string("atlas"),
@@ -994,6 +1115,7 @@ public final class SceneEvaluator {
                 }
             }
             let previous = materials[Int(matIdx)].surface
+            m.surface.fur = previous.fur
             m.surface.mapping = previous.mapping
             m.surface.padding = previous.padding
             func factor(_ key:String, _ fallback: Float, _ range: ClosedRange<Float> = 0...1) throws -> Float {

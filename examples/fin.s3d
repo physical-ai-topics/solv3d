@@ -1,0 +1,10 @@
+// Three control bones bend a continuous tapered fin. Coordinates are in metres.
+param t=0 in [0,1]
+fin=cone(0.12,0.016,0.9) | z0(0) | mat("lacquer",color="#437982")
+rig("custom")
+bone("base",head=(0,0,0),tip=(0,0,0.3))
+bone("mid",parent="base",head=(0,0,0.3),tip=(0,0,0.6))
+bone("tip",parent="mid",head=(0,0,0.6),tip=(0,0,0.9))
+pose("mid",rotation=(0,26*sin(360*t),0))
+pose("tip",rotation=(0,42*sin(360*t-45),0))
+camera((0.3,-2.1,0.9),look=(0,0,0.42),fov=32)

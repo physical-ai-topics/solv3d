@@ -86,6 +86,29 @@ blender --background --factory-startup --python-exit-code 1 --python tests/verif
 * The [screw](../examples/lead_screw.s3d) has a 12 mm major diameter and 2 mm pitch. The single-start thread has flat roots and crests. Standalone thread meshes follow the helix directly. Threaded holes use the sampled field, so check mesh resolution against the pitch. This example specifies no manufacturing tolerance class.
 * GLB clips interpolate sampled position, rotation and uniform scale for each visible part and the explicit camera pose. Changing geometry, material, light or field of view causes an error. Apply animated transforms after boolean operations and sample fast turns frequently enough to keep steps below 180 degrees. The duration is `(frames - 1) / fps`. Use `--verify` to withhold a clip on failed checks. MCP accepts `clip` and `fps` in `verify_motion`. The 121-frame Blender check validates 19 meshes, camera travel and pad center spacing during opening and closing. This is a kinematic example. See the MuJoCo replay for object contact.
 
+## Characters and weather
+
+```sh
+python3 tests/test_studio.py -v
+mkdir -p out/skins
+for name in walker wing field_fox; do
+  .build/release/solv3d animate --param t=0:1 --frames 25 --fps 24 --out "out/skins/$name.glb" "examples/$name.s3d"
+done
+.build/release/solv3d eval --native-exchange --export out/skins/walker.fbx examples/walker.s3d
+.build/release/solv3d eval --native-exchange --res 40 --export out/skins/arm.fbx examples/robot_arm_6dof.s3d
+blender --background --factory-startup --python-exit-code 1 --python tests/verify_characters.py -- out/skins
+```
+
+The Blender test samples evaluated vertices before and after posing the rig. It checks normalized weights, the right foot joint over the first half of the example walk and a 2 mm finger displacement in the FBX arm. Foot contact is a two-segment kinematic target within reach. The test measures the joint only. It cannot establish friction, balance or ground contact on an uneven surface.
+
+* Put one `rig("human",motion="walk",phase=t,travel=0.58)` after the character. Use metres, Z up and a T-pose facing −Y. Quadrupeds and birds face +X with wings across Y. Select neutral geometry with `parts=["body","boots"]` or place scenery after the rig. Bounds and proximity to segments determine the fit. Closely spaced surfaces can share the wrong bone. Check the posed mesh in a viewer.
+* Use `rig("custom")` followed by one root and up to 255 descendants, ordered parent first. The [fin](../examples/fin.s3d) uses `pose` angles in degrees. Extra bones can also extend a template. The local rotation matrix is Rx × Rz × Ry. For GLB keep the mesh, hierarchy and bone endpoints fixed. `--motions walk,run,idle` shares one skin across named tracks using the same phase and additive poses. A motion needs at least one changing channel. Preview in the native tracer. Do not mix the character rig with robot links.
+* Only GLB/glTF stores sampled motion. Native FBX 7.4 stores the rest mesh, colors, UVs when present, skeleton and weights. The robot uses one rigid influence per part. Character FBX automatically selects this writer. For Blender joint limits and editable robot constraints, use the standard .blend path.
+* `--native-exchange` also writes faceted STEP for supported closed meshes. Curves are tessellated at the selected resolution. Inspect the result with the optional CAD environment. The regular STEP path retains analytic surfaces and checks its own round trip. In either case check dimensions and topology before fabrication.
+* View effects only appear in native trace output. `fur` and `grass` use seeded roots on the rest surface, density per square metre, and up to 100,000 strands per part within the shared triangle budget. `wind((2,0,0),time=t)` bends the blades and drifts precipitation. Rain changes upward-facing surface roughness. Fog uses exponential attenuation. These are appearance effects without fluid simulation. `hdri` accepts a local 2:1 Radiance RGBE .hdr up to 64 MiB. Rotation is in degrees.
+* `--shutter t=0:0.2 --steps 8` averages eight linear exposures before tone mapping. Use a fixed camera to show object movement. For movie output `--blur 0.5` covers half the frame interval centered on each sample, clamped to the animation range. Verification checks the scheduled frames only. `--spp` is per temporal sample. Use `.gif` for a looping 256-color preview, `.y4m` for uncompressed 4:4:4 frames, or `--out shot.png` to write `shot-0000.png` onward.
+* On macOS `tools/build_compact_macos.sh` compiles for size, strips symbols and applies an ad hoc signature. It retains the embedded licenses and compiled font outlines. Run the same suite against this build by setting `SOLV3D="$PWD/out/compact/solv3d"` and `SOLV3D_ROOT="$PWD"`.
+
 ## Solid and mesh exchange
 
 ```sh

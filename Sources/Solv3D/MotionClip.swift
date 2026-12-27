@@ -56,6 +56,8 @@ struct MotionClip {
     private var shapes: [[GPUOp]] = []
     private var tracks: [[Pose]] = []
     private var camera: [Pose] = []
+    private var jointTracks = [[[Pose]]]()
+    let motions: [String]
 
     mutating func sample(_ frame: EvaluatedScene) throws {
         let parts = frame.visibleParts
@@ -71,11 +73,29 @@ struct MotionClip {
             scene = frame
             tracks = Array(repeating: [], count: parts.count)
         }
+        let rig = frame.renderSettings.rig
+        guard scene?.renderSettings.rig?.bones == rig?.bones, scene?.renderSettings.rig?.parts == rig?.parts else {
+            throw DSLError("keep the same rig parts and neutral geometry across poses")
+        }
+        if let rig {
+            let names = motions.isEmpty ? [rig.motion] : motions
+            if first {
+                jointTracks = Array(repeating: Array(repeating: [], count: rig.bones.count), count: names.count)
+            }
+            for (j, name) in names.enumerated() {
+                let pose = try rig.performing(name)
+                for (i, m) in pose.locals().enumerated() {
+                    jointTracks[j][i].append(try Pose.object(m, scale: 1))
+                }
+            }
+        } else if !motions.isEmpty {
+            throw DSLError("--motions requires a template rig")
+        }
         for (i, part) in parts.enumerated() {
             var node = part.node
             var matrix = Mat4Util.identity
             var scale: Float = 1
-            strip: while true {
+            strip: while rig?.parts.contains(part.name) != true {
                 switch node {
                 case .material(let child, _): node = child
                 case .transform(let child, let m, _, let factor):
@@ -103,7 +123,8 @@ struct MotionClip {
         if let pose = try Pose.camera(frame) { camera.append(pose) }
     }
 
-    init(name: String, fps: Int) {
+    init(name: String, fps: Int, motions: [String] = []) {
+        self.motions = motions
         self.name = name
         self.fps = fps
     }
@@ -132,6 +153,35 @@ struct MotionClip {
     ) throws -> [String: Any] {
         var extra: [String: Any] = [:]
         var tracks = clip?.tracks ?? []
+        if let rig = stage.renderSettings.rig {
+            let base = nodes.count
+            let start = data.count
+            var matrices = [Float]()
+            let local = rig.locals()
+            for (i, bone) in rig.bones.enumerated() {
+                let t = -yUp(bone.head)
+                matrices += [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t.x, t.y, t.z, 1]
+                let pose = try Pose.object(local[i], scale: 1)
+                var node: [String: Any] = [
+                    "name": bone.name, "translation": [pose.t.x, pose.t.y, pose.t.z],
+                    "rotation": [pose.r.x, pose.r.y, pose.r.z, pose.r.w],
+                ]
+                let children = rig.bones.indices.filter { rig.bones[$0].parent == i }.map { base + $0 }
+                if !children.isEmpty { node["children"] = children }
+                nodes.append(node)
+            }
+            matrices.withUnsafeBytes { data.append(contentsOf: $0) }
+            let joints = Array(base..<nodes.count)
+            let skin: [String: Any] = [
+                "name": rig.kind, "joints": joints, "skeleton": base, "inverseBindMatrices": accessors.count,
+            ]
+            extra["skins"] = [skin]
+            accessors.append([
+                "bufferView": views.count, "type": "MAT4", "componentType": 5126, "count": joints.count,
+            ])
+            views.append(["buffer": 0, "byteOffset": start, "byteLength": data.count - start])
+            if let clip { tracks += clip.jointTracks[0] }
+        }
         if let eye = try Pose.camera(stage) {
             let perspective: [String: Float] = ["yfov": stage.camera.fov * .pi / 180, "znear": 0.0001]
             extra["cameras"] = [["type": "perspective", "perspective": perspective] as [String: Any]]
@@ -173,30 +223,43 @@ struct MotionClip {
             return accessors.count - 1
         }
         let times = floats((0..<count).map { Float($0) / Float(clip.fps) }, "SCALAR")
-        var channels = [[String: Any]]()
-        var samplers = [[String: Any]]()
-        for (i, track) in tracks.enumerated() {
-            guard track.count == count else { throw DSLError("incomplete animation track") }
-            func channel(_ path: String, _ values: [[Float]]) {
-                nodes[i][path] = values[0]
-                guard values.contains(where: { $0 != values[0] }) else { return }
-                let output = floats(values.flatMap { $0 }, path == "rotation" ? "VEC4" : "VEC3")
-                channels.append(["sampler": samplers.count, "target": ["node": i, "path": path] as [String: Any]])
-                samplers.append(["input": times, "output": output, "interpolation": "LINEAR"])
+        let names = clip.motions.isEmpty ? [stage.renderSettings.rig?.motion ?? clip.name] : clip.motions
+        var animations = [[String: Any]]()
+        for (j, name) in names.enumerated() {
+            if j > 0 {
+                let start = clip.tracks.count
+                tracks.replaceSubrange(start..<(start + clip.jointTracks[j].count), with: clip.jointTracks[j])
             }
-            channel("translation", track.map { [$0.t.x, $0.t.y, $0.t.z] })
-            var prev = track[0].r
-            channel(
-                "rotation",
-                track.map { pose in
-                    let q = (prev * pose.r).sum() < 0 ? -pose.r : pose.r
-                    prev = q
-                    return [q.x, q.y, q.z, q.w]
-                })
-            channel("scale", track.map { [$0.s, $0.s, $0.s] })
+            var channels = [[String: Any]]()
+            var samplers = [[String: Any]]()
+            for (i, track) in tracks.enumerated() {
+                if nodes[i]["skin"] != nil { continue }
+                guard track.count == count else { throw DSLError("incomplete animation track") }
+                func channel(_ path: String, _ values: [[Float]]) {
+                    if j == 0 { nodes[i][path] = values[0] }
+                    let initial = nodes[i][path] as? [Float]
+                    guard values.contains(where: { $0 != initial }) else { return }
+                    let output = floats(values.flatMap { $0 }, path == "rotation" ? "VEC4" : "VEC3")
+                    channels.append([
+                        "sampler": samplers.count, "target": ["node": i, "path": path] as [String: Any],
+                    ])
+                    samplers.append(["input": times, "output": output, "interpolation": "LINEAR"])
+                }
+                channel("translation", track.map { [$0.t.x, $0.t.y, $0.t.z] })
+                var prev = track[0].r
+                channel(
+                    "rotation",
+                    track.map { pose in
+                        let q = (prev * pose.r).sum() < 0 ? -pose.r : pose.r
+                        prev = q
+                        return [q.x, q.y, q.z, q.w]
+                    })
+                channel("scale", track.map { [$0.s, $0.s, $0.s] })
+            }
+            guard !channels.isEmpty else { throw DSLError("no part or camera motion to export") }
+            animations.append(["name": name, "channels": channels, "samplers": samplers])
         }
-        guard !channels.isEmpty else { throw DSLError("no part or camera motion to export") }
-        extra["animations"] = [["name": clip.name, "channels": channels, "samplers": samplers] as [String: Any]]
+        extra["animations"] = animations
         return extra
     }
 }

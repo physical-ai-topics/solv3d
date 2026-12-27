@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #define STBI_NO_SIMD
 #endif
+#define STBI_ONLY_HDR
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
@@ -19,6 +20,7 @@ uint8_t *surface_decode(const uint8_t *bytes, int count, int *width, int *height
     if (!stbi_info_from_memory(bytes, count, width, height, &channels)
         || *width < 1 || *height < 1 || *width > 8192 || *height > 8192
         || *width * *height > 16777216) return nullptr;
+    if (stbi_is_hdr_from_memory(bytes, count)) return nullptr;
     return stbi_load_from_memory(bytes, count, width, height, &channels, 4);
 }
 
@@ -58,4 +60,15 @@ uint32_t surface_atlas(const void *points, uint32_t stride, uint32_t count,
         if (indices[i]>=m.vertexCount || source[indices[i]]!=tri[i]) return 0;
     }
     return m.vertexCount;
+}
+
+float *surface_hdr(const uint8_t *bytes, int count, int *w, int *h) {
+    int channels;
+    if (!stbi_is_hdr_from_memory(bytes,count) || !stbi_info_from_memory(bytes,count,w,h,&channels)
+        || *w < 1 || *h < 1 || *w > 8192 || *h > 8192 || *w * *h > 16777216) return nullptr;
+    return stbi_loadf_from_memory(bytes,count,w,h,&channels,3);
+}
+
+int surface_inflate(uint8_t *out, int size, const uint8_t *data, int count) {
+    return stbi_zlib_decode_buffer((char*)out, size, (const char*)data, count);
 }

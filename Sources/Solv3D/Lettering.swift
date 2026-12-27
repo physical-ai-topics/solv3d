@@ -1,4 +1,5 @@
 import Foundation
+import Surface
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -7,12 +8,50 @@ import CoreText
 #endif
 
 enum Lettering {
-    private struct Glyph: Decodable {
+    private struct Glyph {
         let width: Float
-        let loops: [[[Float]]]
+        let loops: [[Vec2]]
     }
 
-    private static let embedded = try? JSONDecoder().decode([String: Glyph].self, from: Data(Embedded.outlines.utf8))
+    private static let embedded: [String: Glyph]? = {
+        guard let data = Data(base64Encoded: Embedded.outlines) else { return nil }
+        var raw = [UInt8](repeating: 0, count: Embedded.count)
+        let n = data.withUnsafeBytes { buffer in
+            surface_inflate(&raw, Int32(Embedded.count), buffer.bindMemory(to: UInt8.self).baseAddress, Int32(data.count))
+        }
+        guard Int(n) == raw.count else { return nil }
+        // Zigzag-encoded integer deltas baked by tools/build_outlines.py.
+        var index = 0
+        func read() -> Int {
+            var value = 0, shift = 0
+            while index < raw.count && shift <= 21 {
+                let b = Int(raw[index])
+                index += 1
+                value |= (b & 127) << shift
+                if b < 128 { return (value >> 1) ^ -(value & 1) }
+                shift += 7
+            }
+            return 0
+        }
+        var result = [String: Glyph]()
+        while index < raw.count {
+            guard let key = Unicode.Scalar(read()) else { return nil }
+            let width = Float(read())
+            var loops = [[Vec2]]()
+            for _ in 0..<read() {
+                var loop = [Vec2]()
+                var x = 0, y = 0
+                for _ in 0..<read() {
+                    x += read()
+                    y += read()
+                    loop.append(Vec2(Float(x), Float(y)))
+                }
+                loops.append(loop)
+            }
+            result[String(key)] = Glyph(width: width, loops: loops)
+        }
+        return result
+    }()
 
     static func solid(_ text: String, size: Float, height: Float, tracking: Float, font: String?) throws -> SDFNode {
         guard size.isFinite, size > 0, height.isFinite, height > 0,

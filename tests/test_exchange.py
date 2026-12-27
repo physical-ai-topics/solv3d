@@ -31,6 +31,12 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(mesh["genus_if_manifold"], 5)
         self.assertAlmostEqual(solid["volume_ml"], mesh["signed_volume_ml"], places=5)
 
+        native = self.root / "native.step"
+        evaluate('stamp=text("B08",size=14mm,h=2mm)', "--native-exchange", "--export", native)
+        imported = run("inspect", native)
+        self.assertEqual(imported["solids"], 3)
+        self.assertAlmostEqual(imported["volume_ml"], mesh["signed_volume_ml"], places=5)
+
     def test_solid_round_trip(self):
         step = self.root / "plate.step"
         evaluate(PLATE, "--export", step)

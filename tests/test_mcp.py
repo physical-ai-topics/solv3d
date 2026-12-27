@@ -90,6 +90,20 @@ try:
             "script": "param t=0 in [0,1]\na=box(1,1,1)\nb=box(1,1,1) | at(2+t,0,0)"
         }}, 16)["result"]
         assert not exported["isError"] and os.path.getsize(clip) > 400, exported
+        bird = os.path.join(folder, "bird.glb")
+        source = 'param t=0 in [0,1]\na=box(1,1,1)\nrig("bird",motion="flap",phase=t)'
+        flight = rpc("tools/call", {"name": "export_clip", "arguments": {
+            "param": "t=0:1", "frames": 5, "clip": bird, "script": source, "motions": ["flap","idle"]
+        }}, 17)["result"]
+        assert not flight["isError"] and os.path.getsize(bird) > 400, flight
+        assert not json.loads(flight["content"][0]["text"])["summary"]["verified"]
+        step = os.path.join(folder, "plate.step")
+        picture = rpc("tools/call", {"name": "render", "arguments": {
+            "script": "param t=0 in [0,1]\na=box(1,1,1) | at(t,0,0)",
+            "out": os.path.join(folder,"blur.png"), "size": "64x64", "spp": 1,
+            "shutter": "t=0:1", "steps": 3, "native_exchange": True, "exports": [step]
+        }}, 18)["result"]
+        assert not picture["isError"] and os.path.getsize(step)>400, picture
     bad_scale = rpc("tools/call", {"name": "inspect", "arguments": {"path": "invalid.glb", "scale": 0}}, 12)
     assert bad_scale["result"]["isError"]
     if importlib.util.find_spec("OCP"):

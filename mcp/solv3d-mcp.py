@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 solv3d-mcp.py — Zero-dependency MCP server over stdio for solv3d.
-Exposes: spec, eval, diagnose (6-view sheet), render, variants, inspect, verify_motion, grasp.
+Exposes: spec, eval, diagnose (6-view sheet), render, variants, inspect, verify_motion, export_clip, grasp.
 """
 import base64
 import json
@@ -53,7 +53,34 @@ GRASP = {
     "budget": {"type": "integer", "minimum": 1, "maximum": 100},
 }
 
+NATIVE_EXCHANGE = {
+    "type": "boolean",
+    "description": "Write mesh-based STEP and binary FBX in the CLI. Curved surfaces are tessellated.",
+}
+
+CLIP_FIELDS = {
+    "script": {"type": "string"},
+    "param": {"type": "string", "description": "Parameter and numeric interval, e.g. phase=0:1"},
+    "frames": {"type": "integer", "minimum": 4, "maximum": 360},
+    "clip": {"type": "string", "description": "GLB or glTF output path"},
+    "fps": {"type": "integer", "minimum": 6, "maximum": 60},
+}
+
 TOOLS = [
+    {
+        "name": "export_clip",
+        "description": "Write an animated GLB/glTF, including rig() skins. No pose verification is performed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                **CLIP_FIELDS,
+                "motions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 7,
+                            "description": "Template motion names to include in the same clip file"},
+            },
+            "required": ["script", "param", "clip"],
+            "additionalProperties": False,
+        },
+    },
     {
         "name": "inspect",
         "description": "Inspect a local mesh or STEP/IGES/BREP solid, optionally converting its geometry. Requires the Python exchange environment.",
@@ -74,12 +101,8 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "script": {"type": "string"},
-                "param": {"type": "string", "description": "Parameter and numeric interval, e.g. phase=0:1"},
-                "frames": {"type": "integer", "minimum": 4, "maximum": 360},
+                **CLIP_FIELDS,
                 "all_pairs": {"type": "boolean", "default": True},
-                "clip": {"type": "string", "description": "Optional .glb or .gltf output on success for transformed parts."},
-                "fps": {"type": "integer", "minimum": 6, "maximum": 60},
             },
             "required": ["script", "param"],
             "additionalProperties": False,
@@ -102,6 +125,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "script": {"type": "string", "description": "solv3d (.s3d) script source"},
+                "native_exchange": NATIVE_EXCHANGE,
                 "exports": {"type": "array", "items": {"type": "string"}, "description": "GLB, STL, OBJ, MJCF XML and URDF. Built in glTF, 3MF, PLY, OFF, AMF, X3D and WRL. Optional exchange tools add STEP, IGES, BREP and USDZ. Blender adds FBX and BLEND."},
                 "res": {"type": "integer", "description": "Mesh export voxel resolution (default 72)"},
             },
@@ -129,9 +153,12 @@ TOOLS = [
                 "script": {"type": "string"},
                 "out": {"type": "string", "description": "Output PNG path"},
                 "size": {"type": "string", "description": "WxH e.g. 1280x720"},
+                "shutter": {"type": "string", "description": "Parameter exposure interval such as t=0:1"},
+                "steps": {"type": "integer", "minimum": 2, "maximum": 32},
                 "transparent": {"type": "boolean"},
                 "spp": {"type": "integer", "description": "Samples per pixel"},
                 "engine": {"type": "string", "enum": ["native", "trace", "cycles"], "description": "Cycles requires Blender."},
+                "native_exchange": NATIVE_EXCHANGE,
                 "exports": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["script"],
@@ -168,20 +195,30 @@ def handle_call(name, arguments):
         rc, out, err = run_solv3d(cli)
         return {"content": [{"type": "text", "text": out or err}], "isError": rc != 0}
 
-    if name == "verify_motion":
+    if name in ("verify_motion", "export_clip"):
+        verify = name == "verify_motion"
+        if not verify and (not arguments.get("clip") or "all_pairs" in arguments):
+            raise ValueError("export_clip requires a clip path and cannot verify poses")
         frames = arguments.get("frames", 48)
-        all_pairs = arguments.get("all_pairs", True)
+        all_pairs = arguments.get("all_pairs", verify)
         if type(frames) is not int or not (4 <= frames <= 360) or type(all_pairs) is not bool:
             raise ValueError("Expected 4..360 frames and a boolean all_pairs")
         with tempfile.TemporaryDirectory(dir=out_dir) as temp:
             report = os.path.join(temp, "motion.json")
             cli = ["animate", "--param", arguments["param"], "--frames", str(frames), "--report", report]
+            if "motions" in arguments:
+                motions = arguments["motions"]
+                if verify or not isinstance(motions, list) or not all(isinstance(m, str) and m.isalpha() for m in motions):
+                    raise ValueError("Expected a list of template motions for export_clip")
+                cli += ["--motions", ",".join(motions)]
             clip = arguments.get("clip")
             if clip is not None:
                 fps = arguments.get("fps", 24)
                 if type(fps) is not int or not (6 <= fps <= 60) or not clip.lower().endswith((".glb", ".gltf")):
                     raise ValueError("Expected a GLB/glTF path and 6..60 fps")
-                cli += ["--verify", "--out", os.path.abspath(clip), "--fps", str(fps)]
+                if verify:
+                    cli.append("--verify")
+                cli += ["--out", os.path.abspath(clip), "--fps", str(fps)]
             else:
                 cli.append("--check-only")
             if all_pairs:
@@ -223,6 +260,8 @@ def handle_call(name, arguments):
 
     if name == "eval":
         cli = ["eval", "--json"]
+        if arguments.get("native_exchange"):
+            cli.append("--native-exchange")
         for p in arguments.get("exports", []):
             cli += ["--export", p]
         if "res" in arguments:
@@ -246,6 +285,10 @@ def handle_call(name, arguments):
     if name == "render":
         out_path = arguments.get("out") or os.path.join(out_dir, "solv3d_render.png")
         cli = ["render", "--json", "--out", out_path]
+        if "shutter" in arguments:
+            cli += ["--shutter", arguments["shutter"], "--steps", str(arguments.get("steps", 8))]
+        elif "steps" in arguments:
+            raise ValueError("steps needs a shutter interval")
         if arguments.get("transparent"):
             cli.append("--transparent")
         if "engine" in arguments:
@@ -254,6 +297,8 @@ def handle_call(name, arguments):
             cli += ["--size", str(arguments["size"])]
         if "spp" in arguments:
             cli += ["--spp", str(arguments["spp"])]
+        if arguments.get("native_exchange"):
+            cli.append("--native-exchange")
         for p in arguments.get("exports", []):
             cli += ["--export", p]
         cli.append("-")

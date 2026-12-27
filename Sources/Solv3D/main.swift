@@ -74,13 +74,13 @@ func printUsage() {
 
     Usage:
       solv3d spec                                          Print language reference
-      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz|blend|fbx] [--res 72] [--set k=v] <file.s3d | ->
+      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz|blend|fbx] [--native-exchange] [--res 72] [--set k=v] <file.s3d | ->
       solv3d diagnose --out sheet.png [--json] [--set k=v] <file.s3d | ->
-      solv3d render --out img.png [--engine native|trace|cycles] [--transparent] [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
+      solv3d render --out img.png [--engine native|trace|cycles] [--transparent] [--shutter t=0:1 --steps 8] [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
       solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
-      solv3d animate --param phase=0:1 [--out movie.mp4|motion.glb] [--frames 48] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
+      solv3d animate --param phase=0:1 [--out movie.mp4|movie.gif|movie.y4m|frame.png|motion.glb] [--frames 48] [--motions walk,run] [--blur 0.5 --steps 4] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
       solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
       solv3d serve [--port 3333] <file.s3d>                Start interactive live GPU studio
@@ -157,6 +157,9 @@ func runMain() throws {
         var sheetImg: String? = nil
         var exports: [String] = []
         var jsonMode = (cmd == "eval")
+        var nativeExchange = false
+        var shutter: (String,Double,Double)?
+        var steps = 8
         var cycles = false, trace = false, transparent = false, denoise = true
         var width = 1024, height = 768, spp = 4, meshRes = 72
         var overrides: [String: Double] = [:]
@@ -166,6 +169,19 @@ func runMain() throws {
         while i < args.count {
             let a = args[i]
             switch a {
+            case "--shutter":
+                i += 1
+                guard i<args.count else { throw CLIError("expected --shutter t=0:1") }
+                let range=args[i].split(separator:"=",maxSplits:1)
+                let values=range.last?.split(separator:":") ?? []
+                guard range.count==2, values.count==2, let lo=Double(values[0]),let hi=Double(values[1]),
+                    lo.isFinite,hi.isFinite,(hi-lo).isFinite,hi>lo else { throw CLIError("expected --shutter t=0:1") }
+                shutter=(String(range[0]),lo,hi)
+            case "--steps":
+                i+=1
+                guard i<args.count,let n=Int(args[i]),(2...32).contains(n) else { throw CLIError("expected 2..32 exposure steps") }
+                steps=n
+            case "--native-exchange": nativeExchange = true
             case "--engine":
                 i += 1
                 guard i < args.count, ["native","trace","cycles"].contains(args[i]) else {
@@ -228,6 +244,10 @@ func runMain() throws {
         var sheetMs: Double? = nil
         var exportStats: [ExportStat] = []
 
+        if shutter != nil {
+            guard outImg != nil,!cycles else { throw CLIError("motion blur needs native image output") }
+            trace = true
+        }
         let rendererName = cycles ? "Blender Cycles CPU" :
             ((trace || transparent || scene.needsTrace) && outImg != nil ? "solv3d CPU trace" : metal?.gpuName ?? "CPU")
         if transparent && cycles { throw CLIError("transparent backgrounds require native trace") }
@@ -239,6 +259,23 @@ func runMain() throws {
             }
             renderMs = try Exchange.export(scene:scene, path:outImg, metal:metal,
                                            resolution:meshRes, render:[width,height,spp]).export_ms
+        } else if let (key,lo,hi)=shutter, let outImg,let metal {
+            guard scene.params[key] != nil,!scene.solveBlocks.contains(where:{$0.vars.contains(key)}) else {
+                throw CLIError("shutter needs an independent declared parameter")
+            }
+            let start=monotonicSeconds()
+            let image=try PathTracer.exposure(width,height,spp,transparent:transparent,denoise:denoise,steps:steps) { u in
+                var state=overrides
+                state[key]=lo+u*(hi-lo)
+                let (pose,report)=try ParameterSolver.solveIfNeeded(program:prog,initialOverrides:state,meshResolution:meshRes)
+                if !pose.ensuresClauses.isEmpty || report != nil {
+                    let checks=DiagnosticsEngine.analyzeScene(pose,resolution:26,solveReport:report,startTime:start,meshResolution:meshRes)
+                    guard checks.ok else { throw CLIError("failed checks during shutter at " + String(state[key]!)) }
+                }
+                return try PathTracer(pose,engine:metal,resolution:meshRes)
+            }
+            try PNGWriter.writeRGBA(image,width:width,height:height,to:outImg)
+            renderMs=DiagnosticsEngine.roundTo((monotonicSeconds()-start)*1000,2)
         } else if let outImg, let metal {
             let (pix, ms) = try metal.renderBeauty(scene:scene,width:width,height:height,spp:spp,trace:trace,transparent:transparent,denoise:denoise,resolution:meshRes)
             try PNGWriter.writeRGBA(pix, width: width, height: height, to: outImg)
@@ -251,7 +288,8 @@ func runMain() throws {
         }
         for expPath in exports {
             let ext = URL(fileURLWithPath: expPath).pathExtension.lowercased()
-            if Exchange.extensions.contains(ext) {
+            let direct = (nativeExchange && ["step","stp","fbx"].contains(ext)) || (ext == "fbx" && scene.renderSettings.rig != nil)
+            if Exchange.extensions.contains(ext) && !direct {
                 exportStats.append(try Exchange.export(scene: scene, path: expPath, metal: metal, resolution: meshRes))
                 continue
             }
@@ -514,6 +552,8 @@ func runMain() throws {
         var fps = 30
         var width = 960, height = 720, spp = 2
         var verify = false, allPairs = false, checkOnly = false
+        var blur = 0.0, exposureSteps = 4
+        var motions = [String]()
         var filePath: String? = nil
 
         var i = 1
@@ -549,6 +589,25 @@ func runMain() throws {
             case "--spp":
                 i += 1; guard i < args.count else { throw CLIError("missing --spp") }
                 spp = max(1, Int(args[i]) ?? 2)
+            case "--motions":
+                i += 1
+                guard i < args.count else { throw CLIError("expected comma-separated motions") }
+                motions = args[i].components(separatedBy: ",")
+                guard (1...7).contains(motions.count), !motions.contains(""), Set(motions).count == motions.count else {
+                    throw CLIError("expected distinct motion names")
+                }
+            case "--blur":
+                i += 1
+                guard i < args.count, let value = Double(args[i]), (0...1).contains(value) else {
+                    throw CLIError("expected a shutter fraction from 0 to 1")
+                }
+                blur = value
+            case "--steps":
+                i += 1
+                guard i < args.count, let n = Int(args[i]), (2...32).contains(n) else {
+                    throw CLIError("expected 2..32 exposure steps")
+                }
+                exposureSteps = n
             case "--check-only":
                 checkOnly = true; verify = true
             case "--all-pairs":
@@ -566,6 +625,9 @@ func runMain() throws {
         let prog = try DSLParser.parse(src, file: srcPath)
         let initial = try SceneEvaluator().evaluate(program: prog, paramOverrides: [paramName: paramLo])
         guard initial.params[paramName] != nil, paramHi.isFinite, paramLo.isFinite else { throw CLIError("invalid animation parameter") }
+        if verify && initial.renderSettings.rig != nil {
+            throw CLIError("pose verification checks rigid parts only. Export skinned clips without --verify")
+        }
         if verify && initial.ensuresClauses.isEmpty && initial.solveBlocks.isEmpty && !(allPairs && initial.visibleParts.count > 1) {
             throw CLIError("verification requires contracts, solve goals, or --all-pairs with two or more parts")
         }
@@ -574,11 +636,14 @@ func runMain() throws {
         }
         let writeClip = !checkOnly && ["glb","gltf"].contains(URL(fileURLWithPath:output).pathExtension.lowercased())
         let writeMovie = !checkOnly && !writeClip
-        var clip = MotionClip(name:paramName,fps:fps)
+        guard blur == 0 || writeMovie else { throw CLIError("--blur requires video output") }
+        guard motions.isEmpty || writeClip else { throw CLIError("--motions requires GLB or glTF output") }
+        var clip = MotionClip(name: paramName, fps: fps, motions: motions)
         let metal = checkOnly ? nil : try MetalEngine()
+        let writer = writeMovie ? try FrameWriter(output,width:width,height:height,fps:fps) : nil
         let proc = Process()
         let stdinPipe = Pipe()
-        if writeMovie {
+        if writeMovie && writer == nil {
             try FileManager.default.createDirectory(
                 at: URL(fileURLWithPath: output).deletingLastPathComponent(),
                 withIntermediateDirectories: true
@@ -639,12 +704,30 @@ func runMain() throws {
             if writeClip {
                 try clip.sample(scene)
             } else if let metal {
-                let (pix, ms) = try metal.renderBeauty(scene:scene,width:width,height:height,spp:spp)
-                gpuRenderMs += ms
-                try stdinPipe.fileHandleForWriting.write(contentsOf: Data(pix))
+                let pix: [UInt8]
+                let started = monotonicSeconds()
+                if blur > 0 {
+                    let interval = blur / Double(verify ? frames - 1 : frames)
+                    pix = try PathTracer.exposure(width, height, spp, transparent: false, denoise: true,
+                                                  steps: exposureSteps) { sample in
+                        let time = min(1, max(0, u + (sample - 0.5) * interval))
+                        let state = [paramName: paramLo + (paramHi - paramLo) * time]
+                        let (pose, _) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: state)
+                        return try PathTracer(pose, engine: metal, resolution: 72)
+                    }
+                } else {
+                    pix = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp).0
+                }
+                gpuRenderMs += (monotonicSeconds() - started) * 1000
+                if let writer {
+                    try writer.append(pix,frame:f)
+                } else {
+                    try stdinPipe.fileHandleForWriting.write(contentsOf: Data(pix))
+                }
             }
         }
-        if writeMovie {
+        try writer?.finish()
+        if writeMovie && writer == nil {
             try stdinPipe.fileHandleForWriting.close()
             proc.waitUntilExit()
             guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
@@ -655,13 +738,16 @@ func runMain() throws {
         }
         let totalMs = (monotonicSeconds() - t0) * 1000.0
         let achievedFps = gpuRenderMs == 0 ? 0.0 : DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
+        let tracing = writeMovie && (initial.needsTrace || blur > 0)
         let summary: [String: Any] = [
+            "renderer": writeMovie ? (tracing ? "solv3d CPU trace" : metal?.gpuName ?? "CPU") : "none",
+            "render_ms": DiagnosticsEngine.roundTo(gpuRenderMs, 2), "render_fps": achievedFps,
             "ok": failedFrames == 0, "param": paramName, "frames": frames, "size": "\(width)x\(height)",
             "verified": verify, "all_pairs": allPairs, "passed_frames": passedFrames, "failed_frames": failedFrames,
             "all_frames_passed": verify && failedFrames == 0,
             "min_clearance_mm": minClearanceMm < 9000.0 ? DiagnosticsEngine.roundTo(minClearanceMm, 2) as Any : NSNull(),
-            "gpu_render_ms": DiagnosticsEngine.roundTo(gpuRenderMs, 2), "verify_ms": DiagnosticsEngine.roundTo(verifyMs, 2),
-            "total_ms": DiagnosticsEngine.roundTo(totalMs, 2), "gpu_fps": achievedFps, "mp4": writeMovie ? output as Any : NSNull(),
+            "gpu_render_ms": tracing ? 0 : DiagnosticsEngine.roundTo(gpuRenderMs, 2), "verify_ms": DiagnosticsEngine.roundTo(verifyMs, 2),
+            "total_ms": DiagnosticsEngine.roundTo(totalMs, 2), "gpu_fps": tracing ? 0 : achievedFps, "mp4": writeMovie && writer == nil ? output as Any : NSNull(), "video": writeMovie ? output as Any : NSNull(),
             "clip": writeClip && failedFrames == 0 ? output as Any : NSNull(), "gpu": metal?.gpuName ?? "CPU"]
         if let outReport {
             try JSONSerialization.data(withJSONObject: ["summary": summary, "frames": frameLogs], options: [.sortedKeys])

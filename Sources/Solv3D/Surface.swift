@@ -5,6 +5,7 @@ import simd
 #endif
 
 struct SurfaceStyle: Equatable, Codable, Sendable {
+    var fur: Strands?
     var transmission: Float = 0
     var ior: Float = 1.5
     var coat: Float = 0
@@ -17,7 +18,7 @@ struct SurfaceStyle: Equatable, Codable, Sendable {
     var images: [String: URL] = [:]
 
     var advanced: Bool {
-        transmission > 0 || coat > 0 || sheen > 0 || anisotropy > 0 || !images.isEmpty
+        fur != nil || transmission > 0 || coat > 0 || sheen > 0 || anisotropy > 0 || !images.isEmpty
     }
 
     mutating func image(_ filename: String, slot: String, relativeTo root: URL) throws {
