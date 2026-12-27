@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -42,7 +42,14 @@ jobs:
             # Swift's bundled Clang supports the v143 STL. The runner
             # also ships v145, which requires a newer Clang.
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -property installationPath
+            # VS 2022 includes 14.44 as its default x64 toolset, VS 2026
+            # installs it as a versioned side-by-side component.
+            $component = if ('${{ matrix.os }}' -eq 'windows-2022') {
+              'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+            } else {
+              'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+            }
+            $vs = & $vswhere -latest -products * -requires $component -property installationPath
             if (!$vs) { throw "Install the Visual C++ 14.44 toolset" }
             $toolset = Get-ChildItem "$vs\VC\Tools\MSVC\14.44.*" -Directory | Sort-Object Name -Descending | Select-Object -First 1
             if (!$toolset) { throw "No v143 C++ toolset found" }

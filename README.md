@@ -88,7 +88,7 @@ With Blender installed, `--export out/arm.blend` and `--export out/arm.fbx` turn
 
 On macOS, run `tools/build_compact_macos.sh` for a single locally signed CLI at `out/compact/solv3d`. Use `solv3d licenses` to read bundled notices.
 
-The Swift CLI uses Metal on supported Macs and a CPU preview on Windows and Linux. All three platforms include the CPU path tracer. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
+The Swift CLI uses Metal on supported Macs and a CPU preview on Windows and Linux. All three platforms include the CPU path tracer. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2022, Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
 
 ## Physical AI Synthetic Asset Factory (`solv3d dataset` + MuJoCo / URDF)
 
