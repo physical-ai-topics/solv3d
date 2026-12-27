@@ -1,9 +1,12 @@
 import Foundation
+import CoreFoundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public struct PartDiagnostics: Sendable, Codable {
     public let name: String
-    public let watertight: Bool
+    public let watertight: Bool?
     public let components: Int
     public let volume_m3: Double
     public let volume_ml: Double
@@ -41,6 +44,7 @@ public struct SolveReport: Sendable, Codable {
     public let solved_params: [String: Double]
     public let iterations: Int
     public let final_loss: Double
+    public let goals: [ContractCheckResult]
     public let converged: Bool
     public let solve_ms: Double
 }
@@ -58,7 +62,10 @@ public struct SceneDiagnosticsReport: Sendable, Codable {
 }
 
 public enum DiagnosticsEngine {
-    public static func analyzePart(_ part: PartObj, resolution: Int = 28, densityKgM3: Double = 1200.0) -> PartDiagnostics {
+    public static func analyzePart(_ part: PartObj, resolution: Int = 28, densityKgM3: Double = 1200.0, meshResolution: Int? = nil, metal: MetalEngine? = nil) -> PartDiagnostics {
+        if let pattern = part.disjointArray {
+            return pattern.diagnostics(analyzePart(pattern.prototype, resolution: resolution, densityKgM3: densityKgM3, meshResolution: meshResolution, metal: metal))
+        }
         let ops = SDFCompiler.compile(part.node)
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.04, 1e-4)
@@ -74,13 +81,18 @@ public enum DiagnosticsEngine {
         insidePts.reserveCapacity(n * n * n / 4)
         var gridInside = [UInt8](repeating: 0, count: n * n * n)
 
-        var surfacePoints: [(Vec3, Vec3)] = []
-        surfacePoints.reserveCapacity(n * n * 4)
+        var surfaceCandidates: [(Vec3, Float)] = []
+        surfaceCandidates.reserveCapacity(n * n * 4)
 
         var minZ: Float = Float.infinity
         var actualMin = Vec3(repeating: Float.infinity)
         var actualMax = Vec3(repeating: -Float.infinity)
 
+        let field = CPUGrid.map(n*n*n) { idx in
+            let cell = Vec3(Float(idx % n), Float(idx / n % n), Float(idx / (n*n)))
+            let p = box.min + (cell + Vec3(repeating: 0.5)) * step
+            return SDFEvaluator.eval(ops, p).x
+        }
         for iz in 0..<n {
             let z = box.min.z + (Float(iz) + 0.5) * step.z
             for iy in 0..<n {
@@ -88,7 +100,7 @@ public enum DiagnosticsEngine {
                 for ix in 0..<n {
                     let x = box.min.x + (Float(ix) + 0.5) * step.x
                     let p = Vec3(x, y, z)
-                    let d = SDFEvaluator.eval(ops, p).x
+                    let d = field[(iz * n + iy) * n + ix]
                     if d <= 0 {
                         insideCount += 1
                         let dp = SIMD3<Double>(Double(x), Double(y), Double(z))
@@ -100,11 +112,7 @@ public enum DiagnosticsEngine {
                         actualMax = simd_max(actualMax, p)
                     }
                     if abs(d) <= hDiag * 0.9 {
-                        let g = SDFEvaluator.gradient(ops, p, eps: max(step.x * 0.25, 1e-4))
-                        let sp = p - g * d
-                        surfacePoints.append((sp, g))
-                        actualMin = simd_min(actualMin, sp)
-                        actualMax = simd_max(actualMax, sp)
+                        surfaceCandidates.append((p,d))
                     }
                 }
             }
@@ -131,6 +139,16 @@ public enum DiagnosticsEngine {
             )
         }
 
+        let candidates = surfaceCandidates
+        let surfacePoints = CPUGrid.map(candidates.count) { index in
+            let (p,d) = candidates[index]
+            let g = SDFEvaluator.gradient(ops, p, eps: max(step.x * 0.25, 1e-4))
+            return (p - g * d, g)
+        }
+        for (sp, _) in surfacePoints {
+            actualMin = simd_min(actualMin, sp)
+            actualMax = simd_max(actualMax, sp)
+        }
         let vol = Double(insideCount) * cellVol
         let mass = max(vol * densityKgM3, 1e-5)
         let com = comSum / Double(insideCount)
@@ -234,7 +252,10 @@ public enum DiagnosticsEngine {
 
         return PartDiagnostics(
             name: part.name,
-            watertight: true,
+            watertight: meshResolution.map { res in
+                // Extraction requires a nonempty mesh with exactly two opposite faces per edge.
+                (try? MeshExporter.extractMesh(part: part, metal: metal, resolution: res)) != nil
+            },
             components: components,
             volume_m3: roundTo(vol, 9),
             volume_ml: roundTo(vol * 1e6, 3),
@@ -260,14 +281,13 @@ public enum DiagnosticsEngine {
         let opsA = SDFCompiler.compile(a.node)
         let opsB = SDFCompiler.compile(b.node)
 
-        // Sample overlap/near region
-        let region = AABB(
-            min: simd_max(a.aabb.min, b.aabb.min) - Vec3(repeating: 0.012),
-            max: simd_min(a.aabb.max, b.aabb.max) + Vec3(repeating: 0.012)
-        )
-        let sampleBox = region.isEmpty ? a.aabb.union(b.aabb) : region
-        let n = 18
-        let step = simd_max(sampleBox.size / Float(n), Vec3(repeating: 1e-4))
+        // Sample the intersection itself. Padding a thin overlap can skip it entirely.
+        let lo = simd_max(a.aabb.min, b.aabb.min)
+        let hi = simd_min(a.aabb.max, b.aabb.max)
+        let sampleBox = AABB(min: simd_min(lo, hi), max: simd_max(lo, hi))
+        let n = 21 // include the centre even for a sub-millimetre overlap
+        let step = sampleBox.size / Float(n)
+        let epsilon: Float = 1e-6 // 1 micron numerical tolerance in scene metres
         let cellVol = Double(step.x) * Double(step.y) * Double(step.z)
 
         var overlapCells = 0
@@ -283,11 +303,11 @@ public enum DiagnosticsEngine {
                     let p = Vec3(x, y, z)
                     let da = SDFEvaluator.eval(opsA, p).x
                     let db = SDFEvaluator.eval(opsB, p).x
-                    if da < -0.0004 && db < -0.0004 {
+                    if da < -epsilon && db < -epsilon {
                         overlapCells += 1
                         maxPenetration = max(maxPenetration, min(-da, -db))
                     }
-                    // Lower bound on gap between surfaces at p: max(da, 0) + max(db, 0)
+                    // Sampled separation at p: max(da, 0) + max(db, 0)
                     let gap = max(da, 0) + max(db, 0)
                     minGap = min(minGap, gap)
                 }
@@ -295,33 +315,36 @@ public enum DiagnosticsEngine {
         }
 
         let overlapMl = Double(overlapCells) * cellVol * 1e6
-        if overlapCells > 0 && maxPenetration > 0.0006 {
+        if overlapCells > 0 {
             return PairRelation(
                 a: a.name, b: b.name,
                 relation: "intersecting",
-                gap_mm: roundTo(-Double(maxPenetration * 1000), 2),
+                gap_mm: roundTo(-Double(maxPenetration * 1000), 5),
                 overlap_ml: roundTo(overlapMl, 4)
             )
         }
-        if minGap <= 0.0008 {
+        if minGap <= epsilon * 2 {
             return PairRelation(a: a.name, b: b.name, relation: "contact", gap_mm: 0.0, overlap_ml: 0)
         }
         if minGap <= 0.008 {
-            return PairRelation(a: a.name, b: b.name, relation: "near_miss", gap_mm: roundTo(Double(minGap * 1000), 2), overlap_ml: 0)
+            return PairRelation(a: a.name, b: b.name, relation: "near_miss", gap_mm: roundTo(Double(minGap * 1000), 5), overlap_ml: 0)
         }
-        return PairRelation(a: a.name, b: b.name, relation: "separated", gap_mm: roundTo(Double(minGap * 1000), 2), overlap_ml: 0)
+        return PairRelation(a: a.name, b: b.name, relation: "separated", gap_mm: roundTo(Double(minGap * 1000), 5), overlap_ml: 0)
     }
 
-    public static func analyzeScene(_ scene: EvaluatedScene, resolution: Int = 26, solveReport: SolveReport? = nil, startTime: CFAbsoluteTime) -> SceneDiagnosticsReport {
+    public static func analyzeScene(_ scene: EvaluatedScene, resolution: Int = 26, solveReport: SolveReport? = nil, startTime: CFAbsoluteTime, meshResolution: Int = 72, metal: MetalEngine? = nil) -> SceneDiagnosticsReport {
+        let checked = Set(scene.ensuresClauses.filter { $0.checksMesh }.flatMap { $0.partNames })
         let vis = scene.visibleParts
         let partDiags = vis.map { p -> PartDiagnostics in
-            let mid = max(0, min(Int(p.materialIndex), max(scene.materials.count - 1, 0)))
-            let mat = scene.materials[mid]
-            let rho = MaterialDef.defaultDensity(for: mat.name)
-            return analyzePart(p, resolution: resolution, densityKgM3: rho)
+            let rho = scene.density(of: p)
+            return analyzePart(p, resolution: resolution, densityKgM3: rho, meshResolution: checked.contains(p.name) ? meshResolution : nil, metal: metal)
         }
         var diagMap: [String: PartDiagnostics] = [:]
         for d in partDiags { diagMap[d.name] = d }
+        let required = Set(scene.ensuresClauses.flatMap { $0.partNames })
+        for p in scene.parts where p.isHelper && required.contains(p.name) {
+            diagMap[p.name] = analyzePart(p, resolution: resolution, densityKgM3: scene.density(of: p), meshResolution: checked.contains(p.name) ? meshResolution : nil, metal: metal)
+        }
 
         var relations: [PairRelation] = []
         var warnings = scene.warnings
@@ -340,18 +363,18 @@ public enum DiagnosticsEngine {
             if d.components > 1 {
                 warnings.append("part '\(d.name)' has \(d.components) disconnected pieces")
             }
-            if !d.watertight {
+            if d.watertight == false {
                 warnings.append("part '\(d.name)' is empty or not watertight")
             }
         }
 
         // Evaluate Rattle-style ensures contracts
         let contracts = evaluateContracts(scene: scene, diagMap: diagMap, relations: relations)
-        let allPassed = contracts.allSatisfy { $0.passed }
+        let allPassed = contracts.allSatisfy { $0.passed } && (solveReport?.converged ?? true)
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
 
         return SceneDiagnosticsReport(
-            ok: true,
+            ok: allPassed,
             all_contracts_passed: allPassed,
             eval_ms: roundTo(elapsedMs, 2),
             params: scene.params,
@@ -389,22 +412,22 @@ public enum DiagnosticsEngine {
                 switch name {
                 case "watertight":
                     if let pName = identName(args.first?.value), let d = diagMap[pName] {
-                        return ContractCheckResult(clause: clause.text, passed: d.watertight && d.components >= 1, actual: d.watertight ? 1 : 0, expected: 1, detail: d.watertight ? "ok" : "part '\(pName)' is empty/non-watertight")
+                        return ContractCheckResult(clause: clause.text, passed: d.watertight == true && d.components >= 1, actual: d.watertight == true ? 1 : 0, expected: 1, detail: d.watertight == true ? "ok" : "part '\(pName)' is empty/non-watertight")
                     }
                 case "stands_upright", "stable":
                     if let pName = identName(args.first?.value), let d = diagMap[pName] {
                         return ContractCheckResult(clause: clause.text, passed: d.stands_upright, actual: d.support_margin_mm, expected: 0, detail: "support_margin=\(d.support_margin_mm)mm")
                     }
                 case "no_intersection":
-                    if args.count >= 2, let a = identName(args[0].value), let b = identName(args[1].value) {
+                    if args.count == 2, let a = identName(args[0].value), let b = identName(args[1].value), a != b {
                         let rel = findRel(a, b, in: relations, scene: scene)
-                        let pass = rel.relation != "intersecting"
+                        let pass = ["contact", "near_miss", "separated"].contains(rel.relation)
                         return ContractCheckResult(clause: clause.text, passed: pass, actual: rel.gap_mm, expected: 0, detail: "relation=\(rel.relation), gap=\(rel.gap_mm)mm")
                     }
                 case "contact":
-                    if args.count >= 2, let a = identName(args[0].value), let b = identName(args[1].value) {
+                    if args.count == 2, let a = identName(args[0].value), let b = identName(args[1].value), a != b {
                         let rel = findRel(a, b, in: relations, scene: scene)
-                        let pass = rel.relation == "contact" || (abs(rel.gap_mm) <= 1.2)
+                        let pass = rel.relation == "contact"
                         return ContractCheckResult(clause: clause.text, passed: pass, actual: rel.gap_mm, expected: 0, detail: "relation=\(rel.relation), gap=\(rel.gap_mm)mm")
                     }
                 default: break
@@ -498,7 +521,7 @@ public enum DiagnosticsEngine {
             case "clearance", "gap":
                 guard args.count >= 2, let a = identName(args[0].value), let b = identName(args[1].value) else { return nil }
                 let rel = findRel(a, b, in: relations, scene: scene)
-                return rel.gap_mm / 1000.0
+                return rel.relation == "unknown" ? nil : rel.gap_mm / 1000.0
             case "com_z":
                 guard let pn = identName(args.first?.value), let d = diagMap[pn] else { return nil }
                 return d.center_of_mass[2]
@@ -527,7 +550,7 @@ public enum DiagnosticsEngine {
         if let pa = scene.partsByName[a], let pb = scene.partsByName[b] {
             return analyzePair(pa, pb)
         }
-        return PairRelation(a: a, b: b, relation: "separated", gap_mm: 999, overlap_ml: 0)
+        return PairRelation(a: a, b: b, relation: "unknown", gap_mm: 0, overlap_ml: 0)
     }
 
     private static func identName(_ e: Expr?) -> String? {
@@ -622,5 +645,11 @@ public enum DiagnosticsEngine {
     public static func roundTo(_ x: Double, _ places: Int) -> Double {
         let m = pow(10.0, Double(places))
         return (x * m).rounded() / m
+    }
+}
+
+extension EvaluatedScene {
+    func density(of part: PartObj) -> Double {
+        MaterialDef.defaultDensity(for: materials[Int(part.materialIndex)].name)
     }
 }

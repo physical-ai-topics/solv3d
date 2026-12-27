@@ -1,5 +1,8 @@
 import Foundation
+import CoreFoundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 struct CLIError: Error, CustomStringConvertible {
     let description: String
@@ -69,10 +72,13 @@ func printUsage() {
 
     Usage:
       solv3d spec                                          Print compact language spec (~950 tokens)
-      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf] [--res 72] [--set k=v] <file.s3d | ->
+      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz] [--res 72] [--set k=v] <file.s3d | ->
       solv3d diagnose --out sheet.png [--json] [--set k=v] <file.s3d | ->
       solv3d render --out img.png [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
+      solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
+      solv3d inspect <mesh.glb|stl|obj|ply|off> [--export output.stl] [--scale 1]
+      solv3d animate --param phase=0:1 [--frames 48] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
       solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
       solv3d serve [--port 3333] <file.s3d>                Start interactive live GPU studio
@@ -108,6 +114,22 @@ struct BenchResult: Codable {
     let all_contracts_passed: Bool
 }
 
+func executable(_ name: String) throws -> String {
+    #if os(Windows)
+    let separator: Character = ";"
+    let file = name + ".exe"
+    #else
+    let separator: Character = ":"
+    let file = name
+    #endif
+    let paths = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    for dir in paths.split(separator: separator) {
+        let path = URL(fileURLWithPath: String(dir)).appendingPathComponent(file).path
+        if FileManager.default.isExecutableFile(atPath: path) { return path }
+    }
+    throw CLIError("missing executable on PATH: \(file)")
+}
+
 func runMain() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     guard let cmd = args.first else {
@@ -116,6 +138,13 @@ func runMain() throws {
     }
 
     switch cmd {
+    case "grasp", "inspect":
+        let relative = cmd == "grasp" ? "tools/sim/design_grasp.py" : "tools/inspect_mesh.py"
+        let proc = try Exchange.python(relative, Array(args.dropFirst()))
+        try proc.run()
+        proc.waitUntilExit()
+        exit(proc.terminationStatus)
+
     case "spec":
         print(SpecText.full)
 
@@ -167,10 +196,18 @@ func runMain() throws {
         let t0 = CFAbsoluteTimeGetCurrent()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
-        let (scene, solveReport) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides)
-        let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: solveReport, startTime: t0)
+        let (scene, solveReport) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides, meshResolution: meshRes)
+        let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: solveReport, startTime: t0, meshResolution: meshRes)
 
-        let needsGPU = (outImg != nil || sheetImg != nil || !exports.isEmpty)
+        if !diag.ok {
+            try printJSON(RenderOutputJSON(ok: false, gpu: "CPU", render_ms: nil, sheet_ms: nil,
+                                          exports: [], diagnostics: diag))
+            exit(2)
+        }
+        // A cold Metal pipeline costs more than a small parallel field evaluation.
+        let needsGPU = outImg != nil || sheetImg != nil ||
+            (!exports.isEmpty && (scene.visibleParts.count > 2 || meshRes > 96 ||
+                scene.visibleParts.contains { SDFCompiler.compile($0.node).count > 32 }))
         let metal = needsGPU ? try MetalEngine() : nil
 
         var renderMs: Double? = nil
@@ -189,14 +226,24 @@ func runMain() throws {
         }
         for expPath in exports {
             let ext = URL(fileURLWithPath: expPath).pathExtension.lowercased()
+            if Exchange.extensions.contains(ext) {
+                exportStats.append(try Exchange.export(scene: scene, path: expPath, metal: metal, resolution: meshRes))
+                continue
+            }
             if ext == "xml" || ext == "urdf" {
                 let tSim0 = CFAbsoluteTimeGetCurrent()
                 let url = URL(fileURLWithPath: expPath)
                 let stem = url.deletingPathExtension().lastPathComponent
+                if !scene.links.isEmpty {
+                    let stats = try RobotLink.export(scene, diagnostics: diag, to: url, metal: metal, resolution: meshRes)
+                    exportStats.append(stats)
+                    continue
+                }
                 let stlName = "\(stem)_mesh.stl"
                 let stlPath = url.deletingLastPathComponent().appendingPathComponent(stlName).path
                 let (tris, verts, _) = try MeshExporter.exportScene(scene: scene, to: stlPath, metal: metal, resolution: meshRes)
                 if ext == "xml" {
+                    guard tris <= 200_000 else { throw CLIError("STL exceeds MuJoCo limit of 200000 faces, reduce --res or split into links") }
                     try SimExporter.exportMJCF(scene: scene, diagnostics: diag, to: expPath, stlRelativePath: stlName, bodyName: stem)
                 } else {
                     try SimExporter.exportURDF(scene: scene, diagnostics: diag, to: expPath, stlRelativePath: stlName, robotName: stem)
@@ -225,7 +272,7 @@ func runMain() throws {
                 print("  solve: \(s.solved_params) in \(s.solve_ms)ms (\(s.iterations) iters, loss=\(s.final_loss))")
             }
             for p in diag.parts {
-                print("  - \(p.name): WT=\(p.watertight ? "ok" : "NO") comp=\(p.components) vol=\(p.volume_ml)ml size=\(p.size_mm)mm upright=\(p.stands_upright) margin=\(p.support_margin_mm)mm overhang=\(Int(p.overhang_ratio*100))% wall=\(p.min_wall_mm)mm")
+                print("  - \(p.name): WT=\(p.watertight.map { $0 ? "ok" : "NO" } ?? "unchecked") comp=\(p.components) vol=\(p.volume_ml)ml size=\(p.size_mm)mm upright=\(p.stands_upright) margin=\(p.support_margin_mm)mm overhang=\(Int(p.overhang_ratio*100))% wall=\(p.min_wall_mm)mm")
             }
             for c in diag.contracts {
                 print("  [\(c.passed ? "PASS" : "FAIL")] \(c.clause) (\(c.detail))")
@@ -266,6 +313,7 @@ func runMain() throws {
             i += 1
         }
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
+        guard paramSpecs.count <= 2 else { throw CLIError("variants supports one or two parameters") }
         guard !paramSpecs.isEmpty else { throw CLIError("specify at least one --param name=lo:hi") }
 
         let t0 = CFAbsoluteTimeGetCurrent()
@@ -381,8 +429,7 @@ func runMain() throws {
             withIntermediateDirectories: true
         )
 
-        let ffmpeg = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/ffmpeg")
-            ? "/opt/homebrew/bin/ffmpeg" : "/usr/local/bin/ffmpeg"
+        let ffmpeg = try executable("ffmpeg")
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: ffmpeg)
         proc.arguments = [
@@ -441,7 +488,7 @@ func runMain() throws {
         var frames = 72
         var fps = 30
         var width = 960, height = 720, spp = 2
-        var verify = false
+        var verify = false, allPairs = false, checkOnly = false
         var filePath: String? = nil
 
         var i = 1
@@ -477,6 +524,10 @@ func runMain() throws {
             case "--spp":
                 i += 1; guard i < args.count else { throw CLIError("missing --spp") }
                 spp = max(1, Int(args[i]) ?? 2)
+            case "--check-only":
+                checkOnly = true; verify = true
+            case "--all-pairs":
+                allPairs = true; verify = true
             case "--verify":
                 verify = true
             default:
@@ -488,74 +539,102 @@ func runMain() throws {
         let t0 = CFAbsoluteTimeGetCurrent()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
-        let evaluator = SceneEvaluator()
-        let metal = try MetalEngine()
-
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: outMP4).deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-
-        let ffmpeg = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/ffmpeg")
-            ? "/opt/homebrew/bin/ffmpeg" : "/usr/local/bin/ffmpeg"
+        let initial = try SceneEvaluator().evaluate(program: prog, paramOverrides: [paramName: paramLo])
+        guard initial.params[paramName] != nil, paramHi.isFinite, paramLo.isFinite else { throw CLIError("invalid animation parameter") }
+        if verify && initial.ensuresClauses.isEmpty && initial.solveBlocks.isEmpty && !(allPairs && initial.visibleParts.count > 1) {
+            throw CLIError("verification requires contracts, solve goals, or --all-pairs with two or more parts")
+        }
+        if initial.solveBlocks.contains(where: { $0.vars.contains(paramName) }) {
+            throw CLIError("cannot animate a parameter controlled by solve()")
+        }
+        let metal = checkOnly ? nil : try MetalEngine()
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: ffmpeg)
-        proc.arguments = [
-            "-y", "-loglevel", "error",
-            "-f", "rawvideo", "-pix_fmt", "rgba",
-            "-s", "\(width)x\(height)", "-r", "\(fps)",
-            "-i", "pipe:0",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-            outMP4
-        ]
         let stdinPipe = Pipe()
-        proc.standardInput = stdinPipe
-        try proc.run()
+        if !checkOnly {
+            try FileManager.default.createDirectory(
+                at: URL(fileURLWithPath: outMP4).deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+
+            let ffmpeg = try executable("ffmpeg")
+            proc.executableURL = URL(fileURLWithPath: ffmpeg)
+            proc.arguments = [
+                "-y", "-loglevel", "error",
+                "-f", "rawvideo", "-pix_fmt", "rgba",
+                "-s", "\(width)x\(height)", "-r", "\(fps)",
+                "-i", "pipe:0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+                outMP4
+            ]
+            proc.standardInput = stdinPipe
+            try proc.run()
+        }
+        defer {
+            if proc.isRunning {
+                try? stdinPipe.fileHandleForWriting.close()
+                proc.waitUntilExit()
+            }
+        }
 
         var gpuRenderMs = 0.0
         var verifyMs = 0.0
         var passedFrames = 0
         var failedFrames = 0
         var minClearanceMm = 9999.0
-        var frameLogs: [String] = []
+        var frameLogs: [[String: Any]] = []
 
         for f in 0..<frames {
-            let u = Double(f) / Double(frames)
+            let u = Double(f) / Double(verify ? frames - 1 : frames)
             let pVal = paramLo + (paramHi - paramLo) * u
-            let scene = try evaluator.evaluate(program: prog, paramOverrides: [paramName: pVal])
+            let (scene, report) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: [paramName: pVal])
             guard scene.combinedNode != nil else { throw CLIError("frame \(f) has no visible parts") }
 
             if verify {
                 let tv0 = CFAbsoluteTimeGetCurrent()
-                let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 20, solveReport: nil, startTime: tv0)
+                let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: report, startTime: tv0, metal: metal)
                 verifyMs += (CFAbsoluteTimeGetCurrent() - tv0) * 1000.0
-                if diag.all_contracts_passed { passedFrames += 1 } else { failedFrames += 1 }
+                let overlaps = diag.relations.filter { $0.relation == "intersecting" }.map { [$0.a, $0.b] }
+                let passed = diag.ok && (!allPairs || overlaps.isEmpty)
+                if passed { passedFrames += 1 } else { failedFrames += 1 }
                 for c in diag.contracts {
                     if c.clause.contains("no_intersection"), let act = c.actual {
                         minClearanceMm = min(minClearanceMm, act)
                     }
                 }
-                let okStr = diag.all_contracts_passed ? "true" : "false"
-                frameLogs.append("{\"frame\":\(f),\"\(paramName)\":\(DiagnosticsEngine.roundTo(pVal, 4)),\"passed\":\(okStr)}")
+                let failed = (diag.contracts + (report?.goals ?? [])).filter { !$0.passed }.map { $0.clause }
+                var entry: [String: Any] = ["frame": f, "value": pVal, "passed": passed, "failed": failed,
+                    "overlapping_pairs": overlaps, "pairs_sampled": diag.parts.count * (diag.parts.count-1)/2]
+                if entry[paramName] == nil { entry[paramName] = pVal }
+                frameLogs.append(entry)
             }
 
-            let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
-            gpuRenderMs += ms
-            stdinPipe.fileHandleForWriting.write(Data(pix))
+            if let metal {
+                let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
+                gpuRenderMs += ms
+                try stdinPipe.fileHandleForWriting.write(contentsOf: Data(pix))
+            }
         }
-        stdinPipe.fileHandleForWriting.closeFile()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
+        if !checkOnly {
+            try stdinPipe.fileHandleForWriting.close()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
+        }
 
         let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
-        let achievedFps = DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
-        let minClrJson = minClearanceMm < 9000.0 ? "\(DiagnosticsEngine.roundTo(minClearanceMm, 2))" : "null"
-        let summary = "{\"ok\":true,\"param\":\"\(paramName)\",\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"verified\":\(verify ? "true" : "false"),\"passed_frames\":\(passedFrames),\"failed_frames\":\(failedFrames),\"all_frames_passed\":\(failedFrames == 0 ? "true" : "false"),\"min_clearance_mm\":\(minClrJson),\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"verify_ms\":\(DiagnosticsEngine.roundTo(verifyMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gpu\":\"\(metal.gpuName)\"}"
+        let achievedFps = gpuRenderMs == 0 ? 0.0 : DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
+        let summary: [String: Any] = [
+            "ok": failedFrames == 0, "param": paramName, "frames": frames, "size": "\(width)x\(height)",
+            "verified": verify, "all_pairs": allPairs, "passed_frames": passedFrames, "failed_frames": failedFrames,
+            "all_frames_passed": verify && failedFrames == 0,
+            "min_clearance_mm": minClearanceMm < 9000.0 ? DiagnosticsEngine.roundTo(minClearanceMm, 2) as Any : NSNull(),
+            "gpu_render_ms": DiagnosticsEngine.roundTo(gpuRenderMs, 2), "verify_ms": DiagnosticsEngine.roundTo(verifyMs, 2),
+            "total_ms": DiagnosticsEngine.roundTo(totalMs, 2), "gpu_fps": achievedFps, "mp4": checkOnly ? NSNull() as Any : outMP4, "gpu": metal?.gpuName ?? "CPU"]
         if let outReport {
-            let repJSON = "{\"summary\":\(summary),\"frames\":[\(frameLogs.joined(separator: ","))]}\n"
-            try repJSON.write(toFile: outReport, atomically: true, encoding: .utf8)
+            try JSONSerialization.data(withJSONObject: ["summary": summary, "frames": frameLogs], options: [.sortedKeys])
+                .write(to: URL(fileURLWithPath: outReport), options: .atomic)
         }
-        print(summary)
+        print(String(decoding: try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]), as: UTF8.self))
+        if failedFrames > 0 { exit(2) }
 
     case "dataset":
         var outDir = "out/dataset"
@@ -595,8 +674,10 @@ func runMain() throws {
             metal: metal
         )
         try printJSON(manifest)
+        if manifest.accepted_count < count { exit(2) }
 
     case "serve":
+        #if os(macOS) && !PORTABLE
         var port: UInt16 = 3333
         var filePath: String? = nil
         var i = 1
@@ -611,6 +692,9 @@ func runMain() throws {
         let metal = try MetalEngine()
         let server = LiveServer(filePath: srcPath, port: port, metal: metal)
         try server.run()
+        #else
+        throw CLIError("serve requires the macOS build")
+        #endif
 
     case "bench":
         guard args.count >= 2 else { throw CLIError("usage: solv3d bench <file.s3d>") }
@@ -658,7 +742,9 @@ func runMain() throws {
 do {
     try runMain()
 } catch {
-    let msg = "\(error)".replacingOccurrences(of: "\"", with: "\\\"")
-    fputs("{\"ok\":false,\"error\":\"\(msg)\"}\n", stderr)
+    let message: [String: Any] = ["ok": false, "error": String(describing: error)]
+    if let bytes = try? JSONSerialization.data(withJSONObject: message) {
+        FileHandle.standardError.write(bytes + Data([10]))
+    }
     exit(1)
 }

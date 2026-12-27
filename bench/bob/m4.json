@@ -1,0 +1,411 @@
+{
+  "working_tree": true,
+  "solv3d_binary_sha256": "c27009d51f3a0e35d9e5f18b827bf30c2ee6d19eab34c297cffc5ffa6713b27f",
+  "bob": "v1.3.1",
+  "solv3d": "caa014e246a83b1a1598526927d6a14b0674c97b",
+  "macos": "26.2",
+  "processor": "Apple M4",
+  "scope": "fresh process eval --json through GLB file and exit, default settings, caches warm, no rendered image, 3 warmups per model and engine, 21 runs per model and engine rotating order, milliseconds",
+  "tasks": {
+    "gear_blank": {
+      "bob": {
+        "median_ms": 8.5545,
+        "p25_ms": 7.938,
+        "p75_ms": 10.4338,
+        "output": {
+          "bytes": 18272,
+          "triangles": 448,
+          "extent": [
+            2.4,
+            0.4,
+            2.4
+          ],
+          "volume": 1.43573,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 1.0
+        },
+        "times_ms": [
+          16.4997,
+          9.6195,
+          9.6335,
+          8.5037,
+          15.395,
+          15.5267,
+          17.846,
+          13.5797,
+          10.4338,
+          7.1539,
+          8.4622,
+          8.5552,
+          7.1392,
+          7.3282,
+          7.8142,
+          7.938,
+          7.7121,
+          8.7535,
+          8.1379,
+          8.5464,
+          8.5545
+        ]
+      },
+      "solv3d": {
+        "median_ms": 15.9247,
+        "p25_ms": 14.0545,
+        "p75_ms": 28.6806,
+        "output": {
+          "bytes": 455304,
+          "triangles": 18928,
+          "extent": [
+            2.4,
+            0.4,
+            2.4
+          ],
+          "volume": 1.427629,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 1.0
+        },
+        "times_ms": [
+          34.088,
+          19.9827,
+          19.1138,
+          18.9409,
+          28.6806,
+          36.16,
+          47.6204,
+          37.7543,
+          53.6809,
+          14.0975,
+          14.5702,
+          13.9893,
+          14.0532,
+          15.9247,
+          14.0816,
+          16.0809,
+          13.9662,
+          14.3632,
+          13.5245,
+          13.8566,
+          14.0545
+        ]
+      },
+      "baseline": {
+        "median_ms": 59.1577,
+        "p25_ms": 57.5175,
+        "p75_ms": 82.8428,
+        "output": {
+          "bytes": 455304,
+          "triangles": 18928,
+          "extent": [
+            2.4,
+            0.4,
+            2.4
+          ],
+          "volume": 1.427541,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 24,
+          "genus_if_closed": 1.0
+        },
+        "times_ms": [
+          84.1545,
+          68.1575,
+          63.6286,
+          77.0947,
+          102.7987,
+          129.0242,
+          139.6716,
+          120.7342,
+          82.8428,
+          58.6673,
+          58.3695,
+          56.8113,
+          57.2632,
+          58.2176,
+          59.1577,
+          61.0656,
+          56.3142,
+          56.9852,
+          57.5175,
+          56.7645,
+          58.0978
+        ]
+      },
+      "solv3d_ms_over_bob_ms": 1.86,
+      "speedup_over_baseline": 3.71
+    },
+    "pipe_tee": {
+      "bob": {
+        "median_ms": 11.3987,
+        "p25_ms": 9.9268,
+        "p75_ms": 15.871,
+        "output": {
+          "bytes": 53780,
+          "triangles": 1772,
+          "extent": [
+            4.0,
+            2.6,
+            1.2
+          ],
+          "volume": 3.130245,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 2.0
+        },
+        "times_ms": [
+          15.871,
+          11.6001,
+          14.9338,
+          14.401,
+          25.4186,
+          23.9754,
+          22.6201,
+          21.882,
+          29.3039,
+          11.4001,
+          10.8,
+          9.714,
+          9.7728,
+          10.1551,
+          9.3601,
+          11.3987,
+          9.9268,
+          9.3408,
+          10.6018,
+          10.6472,
+          9.6237
+        ]
+      },
+      "solv3d": {
+        "median_ms": 14.8467,
+        "p25_ms": 13.8365,
+        "p75_ms": 22.5977,
+        "output": {
+          "bytes": 549872,
+          "triangles": 22872,
+          "extent": [
+            4.0,
+            2.59926,
+            1.19995
+          ],
+          "volume": 3.126458,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 2.0
+        },
+        "times_ms": [
+          27.7427,
+          18.7752,
+          19.424,
+          20.5811,
+          48.5057,
+          29.2593,
+          39.8183,
+          31.1556,
+          22.5977,
+          14.8467,
+          14.3831,
+          13.6187,
+          14.4713,
+          14.1242,
+          13.562,
+          15.3067,
+          13.8168,
+          13.0836,
+          13.8365,
+          13.9887,
+          13.3158
+        ]
+      },
+      "baseline": {
+        "median_ms": 63.3201,
+        "p25_ms": 59.7814,
+        "p75_ms": 72.7289,
+        "output": {
+          "bytes": 549872,
+          "triangles": 22872,
+          "extent": [
+            4.0,
+            2.59926,
+            1.19995
+          ],
+          "volume": 3.126458,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 2.0
+        },
+        "times_ms": [
+          81.558,
+          69.0179,
+          72.7289,
+          71.6191,
+          130.2254,
+          138.5815,
+          133.5846,
+          147.8584,
+          63.3201,
+          62.5385,
+          58.9928,
+          62.4225,
+          66.6694,
+          60.0809,
+          59.3727,
+          67.6311,
+          59.7814,
+          59.2959,
+          60.2455,
+          59.3826,
+          59.3605
+        ]
+      },
+      "solv3d_ms_over_bob_ms": 1.3,
+      "speedup_over_baseline": 4.26
+    },
+    "pegboard": {
+      "bob": {
+        "median_ms": 8.208,
+        "p25_ms": 7.8354,
+        "p75_ms": 10.9046,
+        "output": {
+          "bytes": 28800,
+          "triangles": 964,
+          "extent": [
+            3.0,
+            0.2,
+            2.0
+          ],
+          "volume": 1.145139,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 14.0
+        },
+        "times_ms": [
+          10.9046,
+          9.819,
+          9.5639,
+          22.5327,
+          19.513,
+          28.3707,
+          12.0823,
+          16.703,
+          6.9986,
+          7.8531,
+          7.8354,
+          8.208,
+          7.2466,
+          7.8422,
+          7.9534,
+          8.2625,
+          7.2527,
+          8.6623,
+          8.157,
+          7.1367,
+          7.2371
+        ]
+      },
+      "solv3d": {
+        "median_ms": 10.732,
+        "p25_ms": 9.7056,
+        "p75_ms": 17.1693,
+        "output": {
+          "bytes": 334040,
+          "triangles": 13904,
+          "extent": [
+            3.0,
+            0.2,
+            2.0
+          ],
+          "volume": 1.131251,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 14.0
+        },
+        "times_ms": [
+          17.1693,
+          13.8626,
+          12.4031,
+          30.4186,
+          18.1026,
+          25.9695,
+          26.2536,
+          21.2565,
+          10.0185,
+          9.7513,
+          9.0103,
+          10.7746,
+          9.8464,
+          9.8209,
+          10.732,
+          8.862,
+          9.0395,
+          11.3918,
+          9.501,
+          8.6897,
+          9.7056
+        ]
+      },
+      "baseline": {
+        "median_ms": 59.3797,
+        "p25_ms": 57.6545,
+        "p75_ms": 73.6118,
+        "output": {
+          "bytes": 353048,
+          "triangles": 14696,
+          "extent": [
+            3.0,
+            0.2,
+            2.0
+          ],
+          "volume": 1.140225,
+          "components": 1,
+          "boundary": 0,
+          "nonmanifold": 0,
+          "repeated_directed_edges": 0,
+          "genus_if_closed": 14.0
+        },
+        "times_ms": [
+          70.7385,
+          73.6118,
+          66.4605,
+          114.1632,
+          135.1202,
+          129.6629,
+          122.2131,
+          115.8122,
+          58.0061,
+          61.7741,
+          56.5683,
+          59.3797,
+          59.218,
+          57.1736,
+          59.4884,
+          57.6826,
+          57.6545,
+          57.727,
+          56.1921,
+          56.2391,
+          56.6735
+        ]
+      },
+      "solv3d_ms_over_bob_ms": 1.31,
+      "speedup_over_baseline": 5.53
+    }
+  },
+  "baseline_binary_sha256": "842f555aef020c81e8fbd752cf2420fa41b2d58ba11cf0e7dc8beecd9735213f"
+}

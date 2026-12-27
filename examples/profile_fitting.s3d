@@ -1,0 +1,11 @@
+// Hollow turned ferrule, L-shaped mounting ear and bent wire clip.
+ferrule = revolve([(8mm,0),(14mm,0),(14mm,4mm),(10mm,6mm),(10mm,23mm),(8mm,23mm)]) | mat("brass")
+ear = extrude([(0,0),(15mm,0),(15mm,4mm),(5mm,4mm),(5mm,16mm),(0,16mm)], h=4mm)
+    | at(16mm,0,2mm) | mat("steel")
+clip = tube(points=[(-18mm,0,3mm),(-18mm,0,15mm),(-18mm,10mm,15mm),(-18mm,10mm,4mm)], r=1.8mm) | mat("steel")
+ensures {
+  watertight(ferrule)
+  watertight(ear)
+  watertight(clip)
+  no_intersection(ear, ferrule)
+}

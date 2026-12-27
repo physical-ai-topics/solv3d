@@ -1,0 +1,5 @@
+_main_outer = cyl(0.6, 4.0) | rot(0, 90, 0)
+_branch_outer = cyl(0.5, 2.0) | z0(0)
+_main_bore = cyl(0.4, 4.2) | rot(0, 90, 0)
+_branch_bore = cyl(0.32, 2.1) | z0(0)
+junction = _main_outer | add(_branch_outer) | cut(_main_bore) | cut(_branch_bore)

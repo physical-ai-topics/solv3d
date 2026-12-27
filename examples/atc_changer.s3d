@@ -1,6 +1,6 @@
 // Industrial ATC (Automatic Tool Changer) Barrel-Cam Indexing Mechanism
 // Driven by a single normalized cam phase `phase` in [0, 1]:
-//   0.00 -> 0.22 : Axial stroke out (+44mm) — unclamps & extracts both CNC tools
+//   0.00 -> 0.22 : Axial stroke out (+46mm) — unclamps & extracts both CNC tools
 //   0.22 -> 0.66 : 180-deg smooth S-curve index — swaps Spindle Tool <-> Magazine Tool
 //   0.66 -> 0.88 : Axial stroke back (0mm)  — seats swapped tools into sockets
 //   0.88 -> 1.00 : Dwell & lock
@@ -35,10 +35,10 @@ frame = _base
       | mat("dark_metal", color=(0.13, 0.15, 0.19), metallic=0.75, roughness=0.42)
 
 // 2. Rear Servo Input Shaft + Slotted Index Coupling Disc
-_shaft_core = cyl(r=11mm, h=52mm, round=1.5mm) | rot(0, 90, 0) | at(-96mm, 0, 68mm)
-_disc = cyl(r=29mm, h=11mm, round=1.5mm) | rot(0, 90, 0) | at(-62mm, 0, 68mm)
-_disc_notches = box(18mm, 8mm, 14mm, round=1mm) | at(-62mm, 24mm, 68mm)
-_disc_notches2 = box(18mm, 8mm, 14mm, round=1mm) | at(-62mm, -24mm, 68mm)
+_shaft_core = cyl(r=11mm, h=58mm, round=1.5mm) | rot(0, 90, 0) | at(-96mm, 0, 68mm)
+_disc = cyl(r=29mm, h=11mm, round=1.5mm) | rot(0, 90, 0) | at(-63mm, 0, 68mm)
+_disc_notches = box(18mm, 8mm, 14mm, round=1mm) | at(-63mm, 24mm, 68mm)
+_disc_notches2 = box(18mm, 8mm, 14mm, round=1mm) | at(-63mm, -24mm, 68mm)
 input_shaft = (_shaft_core | add(_disc) | cut(_disc_notches) | cut(_disc_notches2))
             | at(0, 0, -68mm) | rot(cam_deg, 0, 0) | at(0, 0, 68mm)
             | mat("steel", color=(0.82, 0.85, 0.90), metallic=0.92, roughness=0.22)
@@ -57,7 +57,7 @@ cam_drum = (_drum | cut(_groove_a) | cut(_groove_b) | add(_rib1) | add(_rib2))
 
 // 4. Sliding Output Spline Shaft + Twin-Claw ATC Tool-Changer Arm
 // Built centered around origin, then rotated by arm_rot_x and translated by stroke_x!
-_spline = cyl(r=12mm, h=46mm, round=1.5mm) | rot(0, 90, 0) | at(18mm, 0, 0)
+_spline = cyl(r=12mm, h=30mm, round=1.5mm) | rot(0, 90, 0) | at(26mm, 0, 0)
 _hub    = cyl(r=22mm, h=18mm, round=2.5mm) | rot(0, 90, 0) | at(42mm, 0, 0)
 _beam   = box(16mm, 24mm, 86mm, round=3mm) | at(42mm, 0, 0)
 // Top & bottom C-claws gripping the tool collars
@@ -69,6 +69,8 @@ _claw_b = cyl(r=16mm, h=16mm, round=2mm) | rot(0, 90, 0) | at(42mm, 0, -40mm)
           | cut(box(22mm, 14mm, 16mm) | at(42mm, -12mm, -40mm))
 
 atc_arm = (_spline | add(_hub) | add(_beam) | add(_claw_t) | add(_claw_b))
+        | cut(cyl(r=9.5mm, h=24mm) | rot(0, 90, 0) | at(42mm, 0, 40mm))
+        | cut(cyl(r=9.5mm, h=24mm) | rot(0, 90, 0) | at(42mm, 0, -40mm))
         | rot(arm_rot_x, 0, 0)
         | at(stroke_x, 0, 68mm)
         | mat("aluminum", color=(0.74, 0.77, 0.82), metallic=0.90, roughness=0.22)
@@ -76,7 +78,7 @@ atc_arm = (_spline | add(_hub) | add(_beam) | add(_claw_t) | add(_claw_b))
 // 5. Two Distinct CNC BT40 Tool Holders Swapped by the ATC Arm
 // Tool A (Cyan collar + Titanium endmill) — starts Top (+40mm), swaps to Bottom (-40mm)
 _ta_shank = cyl(r=8.5mm, h=38mm, round=1.2mm) | rot(0, 90, 0) | at(32mm, 0, 40mm)
-_ta_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(52mm, 0, 40mm)
+_ta_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(55mm, 0, 40mm)
 _ta_tip   = cyl(r=5.5mm, h=24mm, round=1mm) | rot(0, 90, 0) | at(66mm, 0, 40mm)
 tool_a = (_ta_shank | add(_ta_ring) | add(_ta_tip))
        | rot(arm_rot_x, 0, 0)
@@ -85,7 +87,7 @@ tool_a = (_ta_shank | add(_ta_ring) | add(_ta_tip))
 
 // Tool B (Amber/Gold collar + Carbide drill) — starts Bottom (-40mm), swaps to Top (+40mm)
 _tb_shank = cyl(r=8.5mm, h=38mm, round=1.2mm) | rot(0, 90, 0) | at(32mm, 0, -40mm)
-_tb_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(52mm, 0, -40mm)
+_tb_ring  = cyl(r=12.5mm, h=10mm, round=1.2mm) | rot(0, 90, 0) | at(55mm, 0, -40mm)
 _tb_tip   = cone(r0=6.5mm, r1=1.5mm, h=24mm) | rot(0, 90, 0) | at(66mm, 0, -40mm)
 tool_b = (_tb_shank | add(_tb_ring) | add(_tb_tip))
        | rot(arm_rot_x, 0, 0)
@@ -97,6 +99,9 @@ ensures {
   watertight(frame)
   watertight(cam_drum)
   watertight(atc_arm)
+  no_intersection(atc_arm, tool_a)
+  no_intersection(atc_arm, tool_b)
+  no_intersection(atc_arm, cam_drum)
   no_intersection(atc_arm, frame)
   no_intersection(cam_drum, frame)
 }

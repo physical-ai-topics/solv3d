@@ -1,5 +1,8 @@
 import Foundation
+import CoreFoundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public struct ExtractedMesh: Sendable {
     public let name: String
@@ -7,6 +10,8 @@ public struct ExtractedMesh: Sendable {
     public var positions: [Vec3]
     public var normals: [Vec3]
     public var indices: [UInt32]
+    var offsets: [Vec3] = []
+    var flatShaded = false
     public var triangleCount: Int { indices.count / 3 }
 }
 
@@ -18,6 +23,24 @@ public enum MeshExporter {
         metal: MetalEngine?,
         resolution: Int = 72
     ) throws -> ExtractedMesh {
+        if let pattern = part.disjointArray {
+            let unit = try extractMesh(part: pattern.prototype, metal: metal, resolution: resolution)
+            let offsets = try pattern.offsets()
+            guard unit.triangleCount * offsets.count <= 5_000_000 else {
+                throw DSLError("too many triangles for expanded array, use GLB instances or reduce --res")
+            }
+            var mesh = ExtractedMesh(name: part.name, materialIndex: part.materialIndex, positions: [], normals: [], indices: [])
+            for delta in offsets {
+                let base = UInt32(mesh.positions.count)
+                mesh.positions.append(contentsOf: unit.positions.map { $0 + delta })
+                mesh.normals.append(contentsOf: unit.normals)
+                mesh.indices.append(contentsOf: unit.indices.map { $0 + base })
+            }
+            mesh.flatShaded = unit.flatShaded
+            return mesh
+        }
+        if let section = Prism.make(part.node, segments: max(24, 4 * ((resolution + 3) / 4))),
+           let mesh = section.mesh(part) { return mesh }
         let ops = SDFCompiler.compile(part.node)
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.06, 0.002)
@@ -42,18 +65,7 @@ public enum MeshExporter {
             let (gpuField, _) = try metal.evaluateGrid(ops: ops, box: box, nx: nx, ny: ny, nz: nz)
             field = gpuField
         } else {
-            var arr = [Vec2](repeating: Vec2(1, 0), count: nx * ny * nz)
-            for iz in 0..<nz {
-                let z = box.min.z + Float(iz) * step.z
-                for iy in 0..<ny {
-                    let y = box.min.y + Float(iy) * step.y
-                    for ix in 0..<nx {
-                        let x = box.min.x + Float(ix) * step.x
-                        arr[(iz * ny + iy) * nx + ix] = SDFEvaluator.eval(ops, Vec3(x, y, z))
-                    }
-                }
-            }
-            field = arr
+            field = CPUGrid.evaluate(ops, box: box, nx: nx, ny: ny, nz: nz)
         }
 
         @inline(__always) func val(_ x: Int, _ y: Int, _ z: Int) -> Float {
@@ -65,9 +77,7 @@ public enum MeshExporter {
         let cellCount = (nx - 1) * (ny - 1) * (nz - 1)
         var cellVert = [Int32](repeating: -1, count: cellCount)
         var positions: [Vec3] = []
-        var normals: [Vec3] = []
         positions.reserveCapacity(cellCount / 16)
-        normals.reserveCapacity(cellCount / 16)
 
         let cornerOffsets: [(Int, Int, Int)] = [
             (0,0,0), (1,0,0), (0,1,0), (1,1,0),
@@ -86,7 +96,7 @@ public enum MeshExporter {
         for z in 0..<(nz - 1) {
             for y in 0..<(ny - 1) {
                 for x in 0..<(nx - 1) {
-                    var vals: [Float] = [0,0,0,0,0,0,0,0]
+                    var vals = SIMD8<Float>.zero
                     var mask = 0
                     for c in 0..<8 {
                         let (dx, dy, dz) = cornerOffsets[c]
@@ -111,24 +121,28 @@ public enum MeshExporter {
                     }
                     if count > 0 {
                         let avgGrid = sum / count
-                        var p = box.min + avgGrid * step
-                        // Exact SDF Newton projection for crisp surfaces
-                        let eps = max(voxelSize * 0.2, 1e-4)
-                        let d0 = SDFEvaluator.eval(ops, p).x
-                        let n0 = SDFEvaluator.gradient(ops, p, eps: eps)
-                        p -= n0 * clamp(d0, -voxelSize * 0.6, voxelSize * 0.6)
-                        let n1 = SDFEvaluator.gradient(ops, p, eps: eps)
-
+                        let p = box.min + avgGrid * step
                         let vid = Int32(positions.count)
                         cellVert[cellIdx(x, y, z)] = vid
                         positions.append(p)
-                        normals.append(n1)
                     }
                 }
             }
         }
 
-        // Step 2: Emit quads across every interior grid edge that changes sign (guarantees closed manifold!)
+        let seeds = positions
+        let eps = max(voxelSize * 0.2, 1e-4)
+        let projected = CPUGrid.map(seeds.count) { i in
+            var p = seeds[i]
+            let d0 = SDFEvaluator.eval(ops, p).x
+            let n0 = SDFEvaluator.gradient(ops, p, eps: eps)
+            p -= n0 * clamp(d0, -voxelSize * 0.6, voxelSize * 0.6)
+            return (p, SDFEvaluator.gradient(ops, p, eps: eps))
+        }
+        positions = projected.map { $0.0 }
+        let normals = projected.map { $0.1 }
+
+        // Step 2: Emit quads across every interior grid edge that changes sign
         var indices: [UInt32] = []
         indices.reserveCapacity(positions.count * 6)
 
@@ -155,7 +169,7 @@ public enum MeshExporter {
                                 cellVert[cellIdx(x, y,     z - 1)],
                                 cellVert[cellIdx(x, y,     z)],
                                 cellVert[cellIdx(x, y - 1, z)],
-                                flip: v0 < 0
+                                flip: v0 >= 0
                             )
                         }
                     }
@@ -168,7 +182,7 @@ public enum MeshExporter {
                                 cellVert[cellIdx(x - 1, y, z)],
                                 cellVert[cellIdx(x,     y, z)],
                                 cellVert[cellIdx(x,     y, z - 1)],
-                                flip: v0 < 0
+                                flip: v0 >= 0
                             )
                         }
                     }
@@ -181,7 +195,7 @@ public enum MeshExporter {
                                 cellVert[cellIdx(x,     y - 1, z)],
                                 cellVert[cellIdx(x,     y,     z)],
                                 cellVert[cellIdx(x - 1, y,     z)],
-                                flip: v0 < 0
+                                flip: v0 >= 0
                             )
                         }
                     }
@@ -189,23 +203,17 @@ public enum MeshExporter {
             }
         }
 
-        // Fix triangle winding against SDF normals so every triangle faces outward cleanly
-        for i in stride(from: 0, to: indices.count, by: 3) {
-            let i0 = Int(indices[i]), i1 = Int(indices[i + 1]), i2 = Int(indices[i + 2])
-            let fn = simd_cross(positions[i1] - positions[i0], positions[i2] - positions[i0])
-            let avgN = normals[i0] + normals[i1] + normals[i2]
-            if simd_dot(fn, avgN) < 0 {
-                indices.swapAt(i + 1, i + 2)
-            }
-        }
-
-        return ExtractedMesh(
+        // Use the sign change for both triangles. Independent flips break winding.
+        let mesh = ExtractedMesh(
             name: part.name,
             materialIndex: part.materialIndex,
             positions: positions,
             normals: normals,
             indices: indices
         )
+        if mesh.closedEdges { return mesh }
+        var fallback = TetraMesher(field, nx, ny, nz, box.min, step)
+        return try fallback.build(part)
     }
 
     public static func exportScene(
@@ -215,8 +223,15 @@ public enum MeshExporter {
         resolution: Int = 72
     ) throws -> (triangles: Int, vertices: Int, ms: Double) {
         let t0 = CFAbsoluteTimeGetCurrent()
-        let meshes = try scene.visibleParts.map { try extractMesh(part: $0, metal: metal, resolution: resolution) }
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        let meshes = try scene.visibleParts.map { part in
+            if ext == "glb", let pattern = part.disjointArray {
+                var mesh = try extractMesh(part: pattern.prototype, metal: metal, resolution: resolution)
+                mesh.offsets = try pattern.offsets()
+                return mesh
+            }
+            return try extractMesh(part: part, metal: metal, resolution: resolution)
+        }
         let url = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
@@ -242,7 +257,7 @@ public enum MeshExporter {
 
     // MARK: - Binary STL (Z-up, meters -> millimeters optional? keep meters or standard CAD; meters matches Bob)
 
-    private static func encodeBinarySTL(meshes: [ExtractedMesh]) -> Data {
+    static func encodeBinarySTL(meshes: [ExtractedMesh]) -> Data {
         let totalTris = meshes.reduce(0) { $0 + $1.triangleCount }
         var data = Data(capacity: 84 + totalTris * 50)
         var header = [UInt8](repeating: 0, count: 80)
@@ -290,6 +305,7 @@ public enum MeshExporter {
                 let a = Int(m.indices[i]) + vOffset
                 let b = Int(m.indices[i + 1]) + vOffset
                 let c = Int(m.indices[i + 2]) + vOffset
+                if m.flatShaded { lines.append("f \(a) \(b) \(c)"); continue }
                 lines.append("f \(a)//\(a) \(b)//\(b) \(c)//\(c)")
             }
             vOffset += m.positions.count
@@ -317,15 +333,17 @@ public enum MeshExporter {
             let posOffset = bin.count
             var minP = Vec3(repeating: Float.infinity)
             var maxP = Vec3(repeating: -Float.infinity)
+            var packed = [Float]()
+            packed.reserveCapacity(m.positions.count * 3)
             for p in m.positions {
                 let q = toYUp(p)
                 minP = simd_min(minP, q)
                 maxP = simd_max(maxP, q)
-                for c in [q.x, q.y, q.z] {
-                    var b = c.bitPattern.littleEndian
-                    withUnsafeBytes(of: &b) { bin.append(contentsOf: $0) }
-                }
+                packed.append(q.x)
+                packed.append(q.y)
+                packed.append(q.z)
             }
+            packed.withUnsafeBytes { bin.append(contentsOf: $0) }
             let posLen = bin.count - posOffset
             let posBV = bufferViews.count
             bufferViews.append(["buffer": 0, "byteOffset": posOffset, "byteLength": posLen, "target": 34962])
@@ -339,33 +357,41 @@ public enum MeshExporter {
                 "max": [Double(maxP.x), Double(maxP.y), Double(maxP.z)]
             ])
 
-            // Normals (Y-up)
-            pad4(&bin)
-            let nrmOffset = bin.count
-            for n in m.normals {
-                let q = simd_normalize(toYUp(n))
-                for c in [q.x, q.y, q.z] {
-                    var b = c.bitPattern.littleEndian
-                    withUnsafeBytes(of: &b) { bin.append(contentsOf: $0) }
+            var attributes = ["POSITION":posAcc]
+            // Without NORMAL glTF readers compute flat face normals.
+            if !m.flatShaded {
+                // Normals (Y-up)
+                pad4(&bin)
+                let nrmOffset = bin.count
+                packed.removeAll(keepingCapacity: true)
+                for n in m.normals {
+                    let q = simd_normalize(toYUp(n))
+                    packed.append(q.x)
+                    packed.append(q.y)
+                    packed.append(q.z)
                 }
-            }
-            let nrmLen = bin.count - nrmOffset
-            let nrmBV = bufferViews.count
-            bufferViews.append(["buffer": 0, "byteOffset": nrmOffset, "byteLength": nrmLen, "target": 34962])
-            let nrmAcc = accessors.count
-            accessors.append([
-                "bufferView": nrmBV,
-                "componentType": 5126,
-                "count": m.normals.count,
-                "type": "VEC3"
-            ])
+                packed.withUnsafeBytes { bin.append(contentsOf: $0) }
+                let nrmLen = bin.count - nrmOffset
+                let nrmBV = bufferViews.count
+                bufferViews.append(["buffer": 0, "byteOffset": nrmOffset, "byteLength": nrmLen, "target": 34962])
+                let nrmAcc = accessors.count
+                accessors.append([
+                    "bufferView": nrmBV,
+                    "componentType": 5126,
+                    "count": m.normals.count,
+                    "type": "VEC3"
+                ])
 
+                attributes["NORMAL"] = nrmAcc
+            }
             // Indices
             pad4(&bin)
             let idxOffset = bin.count
-            for id in m.indices {
-                var b = id.littleEndian
-                withUnsafeBytes(of: &b) { bin.append(contentsOf: $0) }
+            let shortIndices = m.positions.count <= 65535
+            if shortIndices {
+                m.indices.map { UInt16($0) }.withUnsafeBytes { bin.append(contentsOf: $0) }
+            } else {
+                m.indices.withUnsafeBytes { bin.append(contentsOf: $0) }
             }
             let idxLen = bin.count - idxOffset
             let idxBV = bufferViews.count
@@ -373,7 +399,7 @@ public enum MeshExporter {
             let idxAcc = accessors.count
             accessors.append([
                 "bufferView": idxBV,
-                "componentType": 5125,
+                "componentType": shortIndices ? 5123 : 5125,
                 "count": m.indices.count,
                 "type": "SCALAR"
             ])
@@ -382,12 +408,20 @@ public enum MeshExporter {
             gltfMeshes.append([
                 "name": m.name,
                 "primitives": [[
-                    "attributes": ["POSITION": posAcc, "NORMAL": nrmAcc],
+                    "attributes": attributes,
                     "indices": idxAcc,
                     "material": matId
                 ]]
             ])
-            nodes.append(["name": m.name, "mesh": meshIdx])
+            if m.offsets.isEmpty {
+                nodes.append(["name": m.name, "mesh": meshIdx])
+            } else {
+                for (index, offset) in m.offsets.enumerated() {
+                    let t = toYUp(offset)
+                    nodes.append(["name": "\(m.name)_\(index)", "mesh": meshIdx,
+                                  "translation": [t.x, t.y, t.z]])
+                }
+            }
         }
         pad4(&bin)
 

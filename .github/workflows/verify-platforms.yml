@@ -1,0 +1,48 @@
+name: Native CLI verification
+on:
+  push:
+    branches:
+      - verify/solv3d-cross-platform
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install Swift on Windows
+        if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.3.3-release
+          swift-build: 6.3.3-RELEASE
+      - name: Build release binary and test the CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          swift --version
+          swift build -c release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bin = swift build -c release --show-bin-path
+          $env:SOLV3D = Join-Path $bin $(if ($IsWindows) { 'solv3d.exe' } else { 'solv3d' })
+          python tests/test_engine.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_mcp.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:SOLV3D render --size 96x72 --spp 1 --out check.png --export check.stl --export check.glb examples/profile_fitting.s3d
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item check.png, check.stl, check.glb

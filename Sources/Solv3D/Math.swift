@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public typealias Vec2 = SIMD2<Float>
 public typealias Vec3 = SIMD3<Float>

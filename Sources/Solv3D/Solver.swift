@@ -1,11 +1,12 @@
 import Foundation
+import CoreFoundation
 
 /// Automatic Constraint/Objective Parameter Optimizer (`solve(v1, v2, ...) { ... }`)
 /// Uses bounded Nelder-Mead simplex search over fast SDF diagnostics so the LLM specifies intent, not manual coordinates.
 public enum ParameterSolver {
     public static func solveIfNeeded(
         program: Program,
-        initialOverrides: [String: Double] = [:]
+        initialOverrides: [String: Double] = [:], meshResolution: Int = 72
     ) throws -> (EvaluatedScene, SolveReport?) {
         let evaluator = SceneEvaluator()
         var scene = try evaluator.evaluate(program: program, paramOverrides: initialOverrides)
@@ -16,9 +17,18 @@ public enum ParameterSolver {
         let t0 = CFAbsoluteTimeGetCurrent()
         var overrides = initialOverrides
         var totalIters = 0
-        var finalLoss = 0.0
         var allVars: [String] = []
 
+        let goals = scene.solveBlocks.flatMap { $0.clauses }
+        let checked = Set(goals.filter { $0.checksMesh }.flatMap { $0.partNames })
+        let required = Set(goals.flatMap { $0.partNames })
+        func diagnostics(_ sc: EvaluatedScene) -> [String: PartDiagnostics] {
+            var map: [String: PartDiagnostics] = [:]
+            for p in sc.parts where required.contains(p.name) {
+                map[p.name] = DiagnosticsEngine.analyzePart(p, resolution: 26, densityKgM3: sc.density(of: p), meshResolution: checked.contains(p.name) ? meshResolution : nil)
+            }
+            return map
+        }
         for block in scene.solveBlocks {
             let vars = block.vars.filter { scene.params[$0] != nil }
             guard !vars.isEmpty else { continue }
@@ -39,11 +49,7 @@ public enum ParameterSolver {
                 guard let sc = try? evaluator.evaluate(program: program, paramOverrides: curOv) else {
                     return 1e9
                 }
-                // Only analyze parts referenced or visible, at fast coarse resolution (18) during optimization
-                var diagMap: [String: PartDiagnostics] = [:]
-                for p in sc.parts {
-                    diagMap[p.name] = DiagnosticsEngine.analyzePart(p, resolution: 18)
-                }
+                let diagMap = diagnostics(sc)
                 let rels: [PairRelation] = []
                 var loss = 0.0
                 for clause in block.clauses {
@@ -114,24 +120,32 @@ public enum ParameterSolver {
 
             simplex.sort { $0.1 < $1.1 }
             let bestX = simplex[0].0
-            finalLoss = simplex[0].1
             for (i, k) in vars.enumerated() {
-                overrides[k] = DiagnosticsEngine.roundTo(bestX[i], 6)
+                overrides[k] = clampVec(bestX)[i]
             }
             scene = try evaluator.evaluate(program: program, paramOverrides: overrides)
         }
 
+        // Later blocks can invalidate earlier ones. Re-evaluate every goal on the final scene.
+        let diag = diagnostics(scene)
+        let checks = goals.map {
+            DiagnosticsEngine.evalSingleClause($0, scene: scene, diagMap: diag, relations: [])
+        }
+        let finalLoss = goals.reduce(0) {
+            $0 + clausePenalty($1, scene: scene, diagMap: diag, relations: [])
+        }
         let solveMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
         var solvedMap: [String: Double] = [:]
         for v in allVars {
-            if let val = scene.params[v] { solvedMap[v] = DiagnosticsEngine.roundTo(val, 6) }
+            if let val = scene.params[v] { solvedMap[v] = val }
         }
         let report = SolveReport(
             optimized_vars: allVars,
             solved_params: solvedMap,
             iterations: totalIters,
             final_loss: DiagnosticsEngine.roundTo(finalLoss, 6),
-            converged: finalLoss < 0.02,
+            goals: checks,
+            converged: checks.allSatisfy { $0.passed },
             solve_ms: DiagnosticsEngine.roundTo(solveMs, 2)
         )
         return (scene, report)

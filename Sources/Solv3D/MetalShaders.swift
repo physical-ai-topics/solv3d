@@ -51,6 +51,9 @@ public enum MetalShaderSource {
 
     // Exact SDF evaluator matching CPU SDFEvaluator bit-for-bit
     inline float2 evalSDF(device const GPUOp* ops, uint32_t opCount, float3 worldP) {
+        float2 uv = 0.0f;
+        float minD2 = INFINITY;
+        bool inside = false;
         float3 pStack[8];
         int pTop = 0;
         float3 p = worldP;
@@ -111,6 +114,26 @@ public enum MetalShaderSource {
                         q.z - op.p0.y
                     );
                     dStack[dTop++] = float2(min(max(d.x, d.y), 0.0f) + length(max(d, 0.0f)), 0.0f);
+                    break;
+                }
+                case 7: {
+                    uv = op.i0 == 1 ? float2(length(p.xy), p.z) : p.xy;
+                    minD2 = INFINITY;
+                    inside = false;
+                    break;
+                }
+                case 8: {
+                    float2 a = op.p0.xy, b = op.p0.zw, e = b-a, q = uv-a;
+                    float2 delta = q - e * clamp(dot(q,e)/dot(e,e), 0.0f, 1.0f);
+                    minD2 = min(minD2, dot(delta,delta));
+                    if ((a.y > uv.y) != (b.y > uv.y) && q.x < e.x * q.y / e.y) inside = !inside;
+                    break;
+                }
+                case 9: {
+                    float d = (inside ? -1.f : 1.f) * sqrt(minD2);
+                    float z = abs(p.z) - op.p0.x;
+                    float dist = op.i0 == 1 ? d : min(max(d,z),0.f) + length(max(float2(d,z),0.f));
+                    dStack[dTop++] = float2(dist,0.f);
                     break;
                 }
                 case 10: { // Union

@@ -33,7 +33,7 @@ try:
 
     r1 = rpc("tools/list", {}, 2)
     tool_names = [t["name"] for t in r1["result"]["tools"]]
-    assert set(tool_names) >= {"spec", "eval", "diagnose", "render", "variants"}, tool_names
+    assert set(tool_names) >= {"grasp", "verify_motion", "spec", "eval", "diagnose", "render", "variants"}, tool_names
 
     r2 = rpc("tools/call", {"name": "spec", "arguments": {}}, 3)
     assert not r2["result"]["isError"]
@@ -59,6 +59,20 @@ try:
     assert not r4["result"]["isError"], r4
     assert len(r4["result"]["content"]) == 2
     assert r4["result"]["content"][1]["type"] == "image"
+
+    for i, args in enumerate([{"budget": 101}, {"shape": "sphere"}, {"out_dir": "/"}], 6):
+        bad = rpc("tools/call", {"name": "grasp", "arguments": args}, i)
+        assert bad["result"]["isError"], bad
+    bad = rpc("tools/call", {"name": "eval", "arguments": {"script":
+              "a = box(1,1,1)\nb = box(1,1,1)\nensures { no_intersection(a,b) }"}}, 10)
+    assert bad["result"]["isError"] and not json.loads(bad["result"]["content"][0]["text"])["ok"]
+
+    motion = rpc("tools/call", {"name": "verify_motion", "arguments": {
+        "param": "t=0:1", "frames": 4,
+        "script": "param t = 0 in [0,1]\na = box(1,1,1)\nb = box(1,1,1) | at(2-t*1.1,0,0)"
+    }}, 11)["result"]
+    assert motion["isError"]
+    assert json.loads(motion["content"][0]["text"])["frames"][-1]["overlapping_pairs"] == [["a", "b"]]
 
     print("MCP end-to-end test PASSED (initialize, tools/list, spec, eval+contracts, diagnose 6-view GPU image)")
 finally:

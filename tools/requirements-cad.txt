@@ -1,0 +1,9 @@
+# Optional exchange tools. The Swift core has no Python dependency.
+cadquery-ocp-novtk==8.0.1.2.0
+numpy>=2,<3
+trimesh>=4.6,<6
+lxml>=5
+pillow>=11
+pycollada>=0.9
+usd-core>=25
+networkx>=3

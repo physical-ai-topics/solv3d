@@ -10,7 +10,9 @@
 //
 // Palette: Matte Forged Graphite / Aerospace Titanium / Raw CNC Aluminum / Copper Stator / Machined Brass
 
-param t = 0.55 in [0.0, 1.0]
+param t = 0.48 in [0.0, 1.0]
+param pad_t = 3mm in [2mm, 6mm]
+param pad_width = 15mm in [10mm, 22mm]
 
 // Staggered S-curve assembly progress (1.0 = exploded, 0.0 = seated home)
 ex_base   = 1.0 - smoothstep(0.01, 0.22, t)
@@ -109,7 +111,7 @@ _arm1_beam = box(48mm, 60mm, l1, round=5mm) | at(0, 0, l1 * 0.5)
            | cut(box(26mm, 74mm, 26mm, round=4mm) | at(0, 0, 188mm))
            | cut(box(60mm, 32mm, l1 - 56mm, round=4mm) | at(0, 0, l1 * 0.5))
 _arm1_end  = cyl(r=34mm, h=66mm, round=3.5mm) | rot(90, 0, 0) | at(0, 0, l1)
-_arm1_clamps = (box(14mm, 18mm, 10mm, round=2mm) | array((1, 1, 4), (0, 0, 42mm))) | at(-29mm, 0, 112mm)
+_arm1_clamps = (box(14mm, 18mm, 10mm, round=2mm) | array(count=(1, 1, 4), step=(0, 0, 42mm))) | at(-29mm, 0, 112mm)
 
 lower_link = (_arm1_beam | add(_arm1_end) | add(_arm1_clamps))
            | rot(0, shoulder_deg, 0)
@@ -146,7 +148,7 @@ elbow_led  = _el_ring | mat("emissive", color=(0.35, 0.86, 1.0), emission=2.4)
 // 6. RIBBED AEROSPACE ALUMINUM FOREARM + TOP CABLE CONDUIT
 // =====================================================================
 _fa_tube = cyl(r=24mm, h=l2, round=3mm) | at(0, 0, l2 * 0.5)
-_fa_ribs = (cyl(r=28.5mm, h=5.5mm, round=1mm) | array((1, 1, 8), (0, 0, 17mm))) | at(0, 0, 96mm)
+_fa_ribs = (cyl(r=28.5mm, h=5.5mm, round=1mm) | array(count=(1, 1, 8), step=(0, 0, 17mm))) | at(0, 0, 96mm)
 _fa_cap  = cyl(r=27mm, h=22mm, round=2.5mm) | at(0, 0, l2 - 12mm)
 _fa_rail = box(10mm, 14mm, 155mm, round=2mm) | at(-26mm, 0, 96mm)
 forearm = (_fa_tube | add(_fa_ribs) | add(_fa_cap) | add(_fa_rail))
@@ -164,7 +166,13 @@ _w_fork2 = box(10mm, 18mm, 34mm, round=2mm) | at(0,  20mm, 28mm)
 _w_body  = box(56mm, 34mm, 30mm, round=4mm) | at(0, 0, 56mm)
 _w_rail  = box(52mm, 14mm, 7mm, round=1mm) | at(0, 0, 74mm)
 
-wrist_body = (_w_base | add(_w_fork1) | add(_w_fork2) | add(_w_body) | add(_w_rail))
+wrist_socket = (_w_base | add(_w_fork1) | add(_w_fork2))
+           | rot(0, 0, wrist_roll)
+           | rot(0, fa_deg, 0)
+           | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+           | rot(0, 0, yaw_deg)
+           | mat("dark_metal", color=(0.15, 0.17, 0.21), metallic=0.78, roughness=0.34)
+wrist_body = (_w_body | add(_w_rail))
            | rot(0, 0, wrist_roll)
            | rot(0, fa_deg, 0)
            | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
@@ -186,21 +194,51 @@ wrist_gears = (_bg1 | add(_bg2))
 _g_jaw = (box(9.5mm, 18mm, 54mm, round=2mm)
           | cut(box(13mm, 8mm, 22mm, round=1.5mm) | at(0, 0, -2mm))
           | at(jaw_gap * 0.5 + 4.8mm + ex_wrist * 18mm, 0, 102mm + ex_wrist * 44mm))
-         | mirror("x")
-gripper_jaws = _g_jaw
+jaw_a = _g_jaw
              | rot(0, 0, wrist_roll)
              | rot(0, fa_deg, 0)
              | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
              | rot(0, 0, yaw_deg)
              | mat("aluminum", color=(0.81, 0.84, 0.88), metallic=0.92, roughness=0.20)
+jaw_b = _g_jaw
+             | rot(0, 0, wrist_roll + 180)
+             | rot(0, fa_deg, 0)
+             | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+             | rot(0, 0, yaw_deg)
+             | mat("aluminum", color=(0.81, 0.84, 0.88), metallic=0.92, roughness=0.20)
 
-_g_pad = (box(3mm, 15mm, 28mm, round=0.8mm) | at(jaw_gap * 0.5 - 0.3mm + ex_wrist * 18mm, 0, 113mm + ex_wrist * 44mm)) | mirror("x")
-gripper_pads = _g_pad
+_g_pad = (box(pad_t, pad_width, 28mm, round=0.8mm) | at(jaw_gap * 0.5 - 0.3mm + ex_wrist * 18mm, 0, 113mm + ex_wrist * 44mm))
+pad_a = _g_pad
              | rot(0, 0, wrist_roll)
              | rot(0, fa_deg, 0)
              | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
              | rot(0, 0, yaw_deg)
              | mat("rubber", color=(0.10, 0.11, 0.13), metallic=0.05, roughness=0.82)
+pad_b = _g_pad
+             | rot(0, 0, wrist_roll + 180)
+             | rot(0, fa_deg, 0)
+             | at(wrist_x + ex_wrist * 62mm, 0, wrist_z + ex_wrist * 32mm)
+             | rot(0, 0, yaw_deg)
+             | mat("rubber", color=(0.10, 0.11, 0.13), metallic=0.05, roughness=0.82)
+
+// Reference pose at t=0.48. These limits are example excursions, not hardware limits.
+wx = wrist_x * cos(yaw_deg)
+wy = wrist_x * sin(yaw_deg)
+ax = sin(fa_deg) * cos(yaw_deg)
+ay = sin(fa_deg) * sin(yaw_deg)
+az = cos(fa_deg)
+fx = cos(yaw_deg)*cos(fa_deg)*cos(wrist_roll) - sin(yaw_deg)*sin(wrist_roll)
+fy = sin(yaw_deg)*cos(fa_deg)*cos(wrist_roll) + cos(yaw_deg)*sin(wrist_roll)
+fz = -sin(fa_deg)*cos(wrist_roll)
+link("base", parts=["base_housing","base_stator"])
+link("turret", parent="base", parts=["base_gear","base_bearings","shoulder_body","shoulder_stator"], joint="hinge", axis=(0,0,1), limits=(-170,170))
+link("shoulder", parent="turret", parts=["shoulder_gear","lower_link","lower_internals"], joint="hinge", origin=(0,0,base_h), axis=(-sin(yaw_deg),cos(yaw_deg),0), limits=(-60,100))
+link("elbow", parent="shoulder", parts=["elbow_gear","elbow_led","forearm"], joint="hinge", origin=(elbow_x*cos(yaw_deg),elbow_x*sin(yaw_deg),elbow_z), axis=(-sin(yaw_deg),cos(yaw_deg),0), limits=(-125,35))
+link("roll", parent="elbow", parts=["wrist_socket"], joint="hinge", origin=(wx,wy,wrist_z), axis=(ax,ay,az), limits=(-180,180))
+link("pitch", parent="roll", parts=["wrist_gears"], joint="hinge", origin=(wx+ax*28mm,wy+ay*28mm,wrist_z+az*28mm), axis=(ay*fz-az*fy,az*fx-ax*fz,ax*fy-ay*fx), limits=(-110,110))
+link("hand", parent="pitch", parts=["wrist_body"], joint="hinge", origin=(wx+ax*41mm,wy+ay*41mm,wrist_z+az*41mm), axis=(ax,ay,az), limits=(-180,180))
+link("left", parent="hand", parts=["jaw_a","pad_a"], joint="slide", origin=(wx+ax*75mm,wy+ay*75mm,wrist_z+az*75mm), axis=(fx,fy,fz), limits=(-jaw_gap*0.5+2mm,12mm))
+link("right", parent="hand", parts=["jaw_b","pad_b"], joint="slide", origin=(wx+ax*75mm,wy+ay*75mm,wrist_z+az*75mm), axis=(-fx,-fy,-fz), limits=(-jaw_gap*0.5+2mm,12mm))
 
 ensures {
   watertight(base_housing)

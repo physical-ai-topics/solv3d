@@ -5,6 +5,7 @@ Exposes: spec, eval, diagnose (6-view sheet), render, variants, export.
 """
 import base64
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -13,7 +14,7 @@ import tempfile
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
-DEFAULT_BIN = os.path.join(PROJECT_ROOT, ".build", "release", "solv3d")
+DEFAULT_BIN = os.path.join(PROJECT_ROOT, ".build", "release", "solv3d.exe" if os.name == "nt" else "solv3d")
 
 
 def find_bin():
@@ -42,7 +43,37 @@ def run_solv3d(args, stdin_text=None, timeout=120):
     return proc.returncode, out, err
 
 
+GRASP = {
+    "exhaustive": {"type": "boolean"},
+    "shape": {"type": "string", "enum": ["bottle", "box"]},
+    "mass_g": {"type": "number", "exclusiveMinimum": 0, "maximum": 2000},
+    "width_mm": {"type": "number", "minimum": 14, "maximum": 34, "description": "Neck diameter or box width"},
+    "friction": {"type": "number", "minimum": 0.05, "maximum": 2},
+    "force_cap": {"type": "number", "exclusiveMinimum": 0, "maximum": 150},
+    "budget": {"type": "integer", "minimum": 1, "maximum": 100},
+}
+
 TOOLS = [
+    {
+        "name": "verify_motion",
+        "description": "Check sampled poses of an animated script, including both endpoints. Returns per-frame failures. No renderer or FFmpeg needed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "script": {"type": "string"},
+                "param": {"type": "string", "description": "Parameter and numeric interval, e.g. phase=0:1"},
+                "frames": {"type": "integer", "minimum": 4, "maximum": 360},
+                "all_pairs": {"type": "boolean", "default": True},
+            },
+            "required": ["script", "param"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "grasp",
+        "description": "Search pad dimensions and commanded closure for the example six-axis arm using MuJoCo. Returns trial metrics and local MJCF/URDF paths. Simulation only.",
+        "inputSchema": {"type": "object", "properties": GRASP, "additionalProperties": False},
+    },
     {
         "name": "spec",
         "description": "Return the compact solv3d DSL specification (~950 tokens): primitives, constraints, solve() optimizer, ensures{} contracts, materials.",
@@ -108,6 +139,51 @@ TOOLS = [
 def handle_call(name, arguments):
     out_dir = os.environ.get("SOLV3D_OUT_DIR", tempfile.gettempdir())
     os.makedirs(out_dir, exist_ok=True)
+
+    if name == "verify_motion":
+        frames = arguments.get("frames", 48)
+        all_pairs = arguments.get("all_pairs", True)
+        if type(frames) is not int or not (4 <= frames <= 360) or type(all_pairs) is not bool:
+            raise ValueError("Expected 4..360 frames and a boolean all_pairs")
+        with tempfile.TemporaryDirectory(dir=out_dir) as temp:
+            source = os.path.join(temp, "input.s3d")
+            report = os.path.join(temp, "motion.json")
+            with open(source, "w", encoding="utf-8") as f:
+                f.write(arguments["script"])
+            cli = ["animate", "--check-only", "--param", arguments["param"], "--frames", str(frames),
+                   "--report", report]
+            if all_pairs:
+                cli.append("--all-pairs")
+            rc, out, err = run_solv3d(cli + [source], timeout=300)
+            if os.path.isfile(report):
+                with open(report, encoding="utf-8") as f:
+                    out = f.read()
+            return {"content": [{"type": "text", "text": out or err}], "isError": rc != 0}
+
+    if name == "grasp":
+        cli = ["grasp"]
+        for key, value in arguments.items():
+            if key == "exhaustive" and type(value) is bool:
+                if value:
+                    cli.append("--exhaustive")
+                continue
+            spec = GRASP.get(key)
+            if key == "exhaustive":
+                raise ValueError("exhaustive must be boolean")
+            if not spec or ("enum" in spec and value not in spec["enum"]) or (
+                "enum" not in spec and (
+                    type(value) not in (int, float) or (spec["type"] == "integer" and type(value) is not int)
+                    or value > spec["maximum"] or value < spec.get("minimum", 0)
+                    or value <= spec.get("exclusiveMinimum", -1) or not math.isfinite(value)
+                )
+            ):
+                raise ValueError(f"Invalid grasp argument: {key}")
+            cli += ["--" + key.replace("_", "-"), str(value)]
+        folder = tempfile.mkdtemp(prefix="grasp-", dir=os.path.abspath(out_dir))
+        rc, out, err = run_solv3d(cli + ["--out-dir", folder], timeout=600)
+        payload = json.loads(out) if out.strip() else {"ok": False, "error": err}
+        payload["out_dir"] = folder
+        return {"content": [{"type": "text", "text": json.dumps(payload)}], "isError": rc != 0}
 
     if name == "spec":
         rc, out, err = run_solv3d(["spec"])
@@ -215,7 +291,13 @@ def main():
         elif method == "tools/list":
             resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
         elif method == "tools/call":
-            result = handle_call(params.get("name", ""), params.get("arguments") or {})
+            try:
+                arguments = params.get("arguments") or {}
+                if not isinstance(arguments, dict):
+                    raise ValueError("Expected named arguments")
+                result = handle_call(params.get("name", ""), arguments)
+            except (KeyError, OSError, ValueError, TypeError, subprocess.TimeoutExpired) as exc:
+                result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
             resp = {"jsonrpc": "2.0", "id": req_id, "result": result}
         else:
             if req_id is None:

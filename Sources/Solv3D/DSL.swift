@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public struct SourceLoc: Sendable {
     public let line: Int
@@ -642,5 +644,30 @@ public enum DSLParser {
         let tokens = try lexer.tokenize()
         let parser = Parser(tokens)
         return try parser.parseProgram()
+    }
+}
+
+extension ConstraintClause {
+    var checksMesh: Bool {
+        if case .call("watertight", _, _) = lhs { return true }
+        return false
+    }
+
+    // Metrics take part names, whereas a bare identifier outside a call is a parameter.
+    var partNames: Set<String> {
+        func references(_ e: Expr) -> Set<String> {
+            switch e {
+            case .call(_, let args, _):
+                return Set(args.compactMap { arg in
+                    if case let .ident(key, _) = arg.value { return key }
+                    return nil
+                })
+            case .member(.ident(let key, _), _, _): return [key]
+            case .binary(_, let a, let b, _): return references(a).union(references(b))
+            case .unary(_, let a, _): return references(a)
+            default: return []
+            }
+        }
+        return references(lhs).union(rhs.map(references) ?? [])
     }
 }

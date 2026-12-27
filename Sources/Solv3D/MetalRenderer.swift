@@ -1,6 +1,10 @@
 import Foundation
+import CoreFoundation
+#if canImport(Metal) && !PORTABLE
 import Metal
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 struct RenderUniforms {
     var width: UInt32
@@ -84,6 +88,7 @@ public final class MetalEngine {
         hasFloor: Bool = true,
         customLight: LightConfig? = nil
     ) throws -> ([UInt8], Double) {
+        try SDFCompiler.validateMetal(ops)
         let t0 = CFAbsoluteTimeGetCurrent()
         let safeOps = ops.isEmpty ? [GPUOp(opcode: .primSphere, p0: Vec4(0.01, 0, 0, 0))] : ops
         let gpuMats = (materials.isEmpty ? [MaterialDef()] : materials).map { GPUMaterial(from: $0) }
@@ -141,6 +146,58 @@ public final class MetalEngine {
         return (pixels, ms)
     }
 
+}
+#else
+public final class MetalEngine {
+        public let gpuName = "CPU"
+        public let initMs = 0.0
+        public init() throws {}
+        public func renderFrame(ops: [GPUOp], materials: [MaterialDef], sceneAABB: AABB,
+            width: Int, height: Int, eye: Vec3, target: Vec3, up: Vec3 = Vec3(0,0,1),
+            fovDeg: Float = 36, orthoScale: Float = 0, mode: Int = 0, spp: Int = 1,
+            studio: String = "warm", hasFloor: Bool = true, customLight: LightConfig? = nil
+        ) throws -> ([UInt8], Double) {
+            let t = CFAbsoluteTimeGetCurrent()
+            let f = simd_normalize(target - eye)
+            let right = simd_normalize(simd_cross(f, up))
+            let top = simd_cross(right, f)
+            let radius = max(simd_length(sceneAABB.size), 1e-4)
+            let epsilon = radius / Float(max(width,height)*4)
+            let light = simd_normalize(Vec3(1,-2,3))
+            let scale = orthoScale > 0 ? orthoScale : tan(fovDeg * .pi/360)
+            var rgba = [UInt8](repeating: 255, count: width*height*4)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let u = (Float(2*x+1-width)/Float(height))*scale
+                    let v = (Float(height-2*y-1)/Float(height))*scale
+                    let delta = right*u + top*v
+                    var p = orthoScale > 0 ? eye+delta : eye
+                    let ray = orthoScale > 0 ? f : simd_normalize(f+delta)
+                    var rgb = Vec3(repeating: 0.07)
+                    if mode == 2 { p = sceneAABB.center + delta }
+                    for _ in 0..<128 {
+                        let hit = SDFEvaluator.eval(ops,p)
+                        if hit.x < epsilon {
+                            let n = SDFEvaluator.gradient(ops,p,eps:epsilon)
+                            let base = materials[min(max(Int(hit.y),0),materials.count-1)].color
+                            rgb = base * (0.3 + 0.7*max(0,simd_dot(n,light)))
+                            if mode == 2 { rgb = Vec3(0.25,0.68,0.8) }
+                            if mode == 3 && n.z < -0.7071 { rgb = Vec3(1,0.1,0.02) }
+                            break
+                        }
+                        if mode == 2 { break }
+                        p += ray * hit.x
+                        if simd_length(p-target) > simd_length(eye-target)+radius*2 { break }
+                    }
+                    for c in 0..<3 { rgba[4*(y*width+x)+c] = UInt8(255*sqrt(clamp(rgb[c],0,1))) }
+                }
+            }
+            return (rgba,(CFAbsoluteTimeGetCurrent()-t)*1000)
+        }
+}
+#endif
+
+extension MetalEngine {
     public func defaultCamera(for scene: EvaluatedScene) -> (eye: Vec3, target: Vec3, fov: Float) {
         let bb = scene.sceneAABB
         let center = bb.isEmpty ? Vec3.zero : bb.center
@@ -268,8 +325,10 @@ public final class MetalEngine {
         return (canvas, totalW, totalH, totalMs)
     }
 
+    #if canImport(Metal) && !PORTABLE
     /// GPU-accelerated 3D SDF grid evaluation for Marching Cubes mesh generation (millions of points in ~2ms!)
     public func evaluateGrid(ops: [GPUOp], box: AABB, nx: Int, ny: Int, nz: Int) throws -> ([Vec2], Double) {
+        try SDFCompiler.validateMetal(ops)
         let t0 = CFAbsoluteTimeGetCurrent()
         let count = nx * ny * nz
         guard let opBuf = device.makeBuffer(bytes: ops, length: MemoryLayout<GPUOp>.stride * ops.count, options: .storageModeShared),
@@ -312,4 +371,11 @@ public final class MetalEngine {
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
         return (arr, ms)
     }
+    #else
+    public func evaluateGrid(ops: [GPUOp], box: AABB, nx: Int, ny: Int, nz: Int) throws -> ([Vec2], Double) {
+        let start = CFAbsoluteTimeGetCurrent()
+        let grid = CPUGrid.evaluate(ops, box: box, nx: nx, ny: ny, nz: nz)
+        return (grid, (CFAbsoluteTimeGetCurrent()-start)*1000)
+    }
+    #endif
 }

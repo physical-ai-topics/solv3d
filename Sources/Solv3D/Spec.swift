@@ -15,6 +15,9 @@ public enum SpecText {
     - `sphere(r, at=)`
     - `torus(R, r)`                   # XY ring, Z axis
     - `capsule((x0,y0,z0), (x1,y1,z1), r)`
+    - `extrude([(0,0),(8mm,0),(0,5mm)], h=4mm)`  # simple XY polygon, centered on Z
+    - `revolve([(0,0),(5mm,0),(4mm,6mm),(0,6mm)])`  # (radius,Z) around Z
+    - `tube(points=[(0,0,0),(0,0,4mm),(4mm,0,4mm)], r=1mm)`
     - `hex(r, h)`                     # hexagonal prism (bolts/nuts)
 
     ## 2. Pipeline Operators (`shape | op(...)`, multiline allowed)
@@ -70,6 +73,13 @@ public enum SpecText {
     - `camera((x,y,z), look=(x,y,z), fov=36)` (auto-framed if omitted)
     - `light(at=(x,y,z), color=(r,g,b), power=2.5)`
     - `studio("warm" | "cool" | "dark" | "daylight")`
+
+    - `link("base", parts=["stand"])` then `link("arm", parent="base", parts=["bar"], joint="hinge", axis=(0,0,1), limits=(-90,90))`
+    Origin/axis are world-space at joint zero. A slide uses metres, a hinge uses degrees.
+    CLI exit 1 indicates an error, 2 indicates failed checks. Volume measures solid material.
+    `watertight` checks directed edge pairs on extracted meshes. Interference checks use samples.
+    `animate --check-only --all-pairs --param t=0:1 --frames 48 --report checks.json model.s3d` includes both endpoints.
+    `grasp --mass-g 500 --budget 10` runs the bundled MuJoCo bottle task. `inspect model.glb` audits a mesh.
 
     Agent workflow:
     1. `solv3d eval --json model.s3d`           # ms-speed constraints + solve + contracts + physics JSON

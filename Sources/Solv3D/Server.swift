@@ -1,5 +1,9 @@
+#if os(macOS) && !PORTABLE
 import Foundation
+import CoreFoundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 /// Lightweight zero-dependency Live Interactive Viewer + Hot-Reload HTTP Server (`solv3d serve model.s3d`)
 /// Streams Metal GPU renders on orbit drag & file edits at interactive speed directly to the browser.
@@ -213,3 +217,5 @@ public final class LiveServer {
     </html>
     """
 }
+
+#endif

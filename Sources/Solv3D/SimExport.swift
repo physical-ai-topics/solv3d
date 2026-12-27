@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 /// Robotics / Physical AI Simulator Exporters:
 /// - MuJoCo MJCF (.xml) with watertight STL mesh, exact voxel-integrated mass, center of mass, and inertia tensor

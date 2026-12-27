@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public struct MaterialDef: Sendable, Codable {
     public var name: String
@@ -104,6 +106,7 @@ public indirect enum SDFNode: Sendable {
     case cone(r0: Float, r1: Float, halfHeight: Float)
     case torus(majorR: Float, minorR: Float)
     case capsule(a: Vec3, b: Vec3, radius: Float)
+    case profile([Vec2], halfHeight: Float, revolve: Bool)
     case hexPrism(radius: Float, halfHeight: Float)
 
     case union(SDFNode, SDFNode, k: Float)
@@ -140,6 +143,11 @@ public extension SDFNode {
             return AABB(min: Vec3(-(R + r), -(R + r), -r), max: Vec3(R + r, R + r, r))
         case let .capsule(a, b, r):
             return AABB(min: simd_min(a, b) - Vec3(repeating: r), max: simd_max(a, b) + Vec3(repeating: r))
+        case let .profile(points, h, revolve):
+            let x = points.map { $0.x }, y = points.map { $0.y }
+            let r = x.max()!, lo = y.min()!, hi = y.max()!
+            if revolve { return AABB(min: Vec3(-r, -r, lo), max: Vec3(r, r, hi)) }
+            return AABB(min: Vec3(x.min()!, lo, -h), max: Vec3(r, hi, h))
         case let .hexPrism(r, hh):
             let rx = r * 1.155
             return AABB(min: Vec3(-rx, -rx, -hh), max: Vec3(rx, rx, hh))
@@ -202,12 +210,39 @@ public extension SDFNode {
         if coarse.isEmpty { return coarse }
         // Fast path for pure axis-aligned primitives
         switch self {
-        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism:
+        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile:
             return coarse
         default:
             break
         }
         let ops = SDFCompiler.compile(self)
+        if case .subtract(_,_,0) = self, let section = Prism.make(self, segments: 72) {
+            var bounds = AABB.empty
+            for loop in section.loops {
+                for v in loop { bounds.include(Vec3(v.x, v.y, section.low)) }
+            }
+            bounds.max.z = section.high
+            return bounds
+        }
+        // If an actual surface witness exists on each bounding plane, the
+        // conservative bounds are already tight (common for bores and slots).
+        var tightFaces = 0
+        for axis in 0..<3 {
+            for side in [coarse.min[axis], coarse.max[axis]] {
+                var p = coarse.center
+                p[axis] = side
+                let u = (axis + 1) % 3, v = (axis + 2) % 3
+                for (a, b): (Float, Float) in [(0,0), (0.25,0), (0,0.25), (0.25,0.25), (-0.25,-0.25)] {
+                    p[u] = coarse.center[u] + a * coarse.size[u]
+                    p[v] = coarse.center[v] + b * coarse.size[v]
+                    if abs(SDFEvaluator.eval(ops, p).x) < 1e-7 {
+                        tightFaces += 1
+                        break
+                    }
+                }
+            }
+        }
+        if tightFaces == 6 { return coarse }
         let pad = max(simd_length(coarse.size) * 0.02, 1e-4)
         let b = coarse.expanded(by: pad)
         let n = 20
@@ -292,6 +327,9 @@ public enum SDFOpcode: Int32 {
     case primTorus = 4
     case primCapsule = 5
     case primHex = 6
+    case profileBegin = 7
+    case profileEdge = 8
+    case profileEnd = 9
 
     case opUnion = 10
     case opSub = 11
@@ -350,6 +388,21 @@ public struct GPUMaterial: Sendable {
 }
 
 public enum SDFCompiler {
+    // Prevent overflow of Metal's fixed interpreter stacks before dispatch.
+    static func validateMetal(_ ops: [GPUOp]) throws {
+        var p = 0, d = 0
+        for op in ops {
+            switch op.opcode {
+            case 0...6, 9: d += 1
+            case 10...12: d -= 1
+            case 30, 32...36: p += 1
+            case 31, 39: p -= 1
+            default: break
+            }
+            if p > 8 || d > 24 { throw DSLError("Metal stack limit exceeded, simplify nested transforms or booleans") }
+        }
+    }
+
     public static func compile(_ node: SDFNode) -> [GPUOp] {
         var ops: [GPUOp] = []
         ops.reserveCapacity(64)
@@ -371,6 +424,15 @@ public enum SDFCompiler {
             ops.append(GPUOp(opcode: .primTorus, p0: Vec4(R, r, 0, 0)))
         case let .capsule(a, b, r):
             ops.append(GPUOp(opcode: .primCapsule, p0: Vec4(a.x, a.y, a.z, r), p1: Vec4(b.x, b.y, b.z, 0)))
+        case let .profile(points, hh, revolve):
+            ops.append(GPUOp(opcode: .profileBegin, i0: revolve ? 1 : 0))
+            for i in points.indices {
+                let a = points[i], b = points[(i + 1) % points.count]
+                // The rotation axis is interior, not a cylindrical boundary.
+                if revolve && a.x == 0 && b.x == 0 { continue }
+                ops.append(GPUOp(opcode: .profileEdge, p0: Vec4(a.x, a.y, b.x, b.y)))
+            }
+            ops.append(GPUOp(opcode: .profileEnd, i0: revolve ? 1 : 0, p0: Vec4(hh, 0, 0, 0)))
         case let .hexPrism(r, hh):
             ops.append(GPUOp(opcode: .primHex, p0: Vec4(r, hh, 0, 0)))
 
@@ -438,27 +500,28 @@ public enum SDFCompiler {
 public enum SDFEvaluator {
     @inline(__always)
     public static func eval(_ ops: [GPUOp], _ worldP: Vec3) -> Vec2 {
-        var pStack = (Vec3.zero, Vec3.zero, Vec3.zero, Vec3.zero, Vec3.zero, Vec3.zero, Vec3.zero, Vec3.zero)
-        var pTop = 0
-        var p = worldP
-
-        var dStack = ContiguousArray<Vec2>(repeating: Vec2(1e6, 0), count: 24)
-        var dTop = 0
-
-        @inline(__always) func pushP(_ np: Vec3) {
-            withUnsafeMutablePointer(to: &pStack) { ptr in
-                ptr.withMemoryRebound(to: Vec3.self, capacity: 8) { buf in
-                    if pTop < 8 { buf[pTop] = p; pTop += 1 }
-                }
+        // Keep interpreter scratch storage on the stack, not on the heap per sample.
+        withUnsafeTemporaryAllocation(of: Vec3.self, capacity: max(32, ops.count)) { pStack in
+            withUnsafeTemporaryAllocation(of: Vec2.self, capacity: max(64, ops.count)) { dStack in
+                evaluate(ops, worldP, pStack, dStack)
             }
+        }
+    }
+
+    private static func evaluate(_ ops: [GPUOp], _ worldP: Vec3,
+                                 _ pStack: UnsafeMutableBufferPointer<Vec3>,
+                                 _ dStack: UnsafeMutableBufferPointer<Vec2>) -> Vec2 {
+        var uv = Vec2.zero, minD2 = Float.infinity, inside = false
+        var pTop = 0, dTop = 0
+        var p = worldP
+        @inline(__always) func pushP(_ np: Vec3) {
+            pStack[pTop] = p
+            pTop += 1
             p = np
         }
         @inline(__always) func popP() {
-            withUnsafePointer(to: &pStack) { ptr in
-                ptr.withMemoryRebound(to: Vec3.self, capacity: 8) { buf in
-                    if pTop > 0 { pTop -= 1; p = buf[pTop] }
-                }
-            }
+            pTop -= 1
+            p = pStack[pTop]
         }
 
         for op in ops {
@@ -510,6 +573,21 @@ public enum SDFEvaluator {
                 let d = min(max(d1, d2), 0.0) + hypot(max(d1, 0), max(d2, 0))
                 dStack[dTop] = Vec2(d, 0); dTop += 1
 
+            case 7:
+                uv = op.i0 == 1 ? Vec2(hypot(p.x, p.y), p.z) : Vec2(p.x, p.y)
+                minD2 = .infinity
+                inside = false
+            case 8:
+                let a = Vec2(op.p0.x, op.p0.y), b = Vec2(op.p0.z, op.p0.w)
+                let e = b - a, q = uv - a
+                let delta = q - e * min(1, max(0, simd_dot(q,e) / simd_dot(e,e)))
+                minD2 = min(minD2, simd_dot(delta,delta))
+                if (a.y > uv.y) != (b.y > uv.y) && q.x < e.x * q.y / e.y { inside.toggle() }
+            case 9:
+                let d = (inside ? -1 : 1) * sqrt(minD2)
+                let z = abs(p.z) - op.p0.x
+                let dist = op.i0 == 1 ? d : min(max(d,z),0) + hypot(max(d,0), max(z,0))
+                dStack[dTop] = Vec2(dist,0); dTop += 1
             case 10: // Union
                 let b = dStack[dTop - 1]; let a = dStack[dTop - 2]; dTop -= 1
                 let k = op.p0.x

@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Compression) && !PORTABLE
 import Compression
+#endif
 
 /// Zero-dependency PNG encoder (RGBA8) + tiny bitmap label renderer for diagnostic contact sheets.
 public enum PNGWriter {
@@ -45,6 +47,7 @@ public enum PNGWriter {
 
     private static func zlibCompress(_ raw: [UInt8]) -> Data {
         var result = Data([0x78, 0x01])
+        #if canImport(Compression) && !PORTABLE
         let dstCap = max(raw.count + 1024, 4096)
         var dst = [UInt8](repeating: 0, count: dstCap)
         let compLen = raw.withUnsafeBytes { srcBuf -> Int in
@@ -61,8 +64,12 @@ public enum PNGWriter {
         }
         if compLen > 0 {
             result.append(dst, count: compLen)
-        } else {
-            // Fallback uncompressed deflate blocks if compression unexpectedly fails
+            appendBE32(&result, adler32(raw))
+            return result
+        }
+        #endif
+        do {
+            // Uncompressed deflate blocks when compression is unavailable
             var pos = 0
             while pos < raw.count {
                 let len = min(65535, raw.count - pos)

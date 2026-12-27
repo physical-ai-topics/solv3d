@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 // MARK: - Anchor & Part Values
 
@@ -39,6 +41,7 @@ public struct RenderSettings: Sendable {
 }
 
 public struct EvaluatedScene: Sendable {
+    let links: [RobotLink]
     public let parts: [PartObj]
     public let partsByName: [String: PartObj]
     public let materials: [MaterialDef]
@@ -87,6 +90,7 @@ enum RuntimeValue {
 
 public final class SceneEvaluator {
     private var env: [String: RuntimeValue] = [:]
+    private var links: [RobotLink] = []
     private var parts: [PartObj] = []
     private var partsByName: [String: PartObj] = [:]
     private var materials: [MaterialDef] = [MaterialDef()]
@@ -103,6 +107,7 @@ public final class SceneEvaluator {
 
     public func evaluate(program: Program, paramOverrides: [String: Double] = [:]) throws -> EvaluatedScene {
         env.removeAll()
+        links.removeAll()
         parts.removeAll()
         partsByName.removeAll()
         materials = [MaterialDef()]
@@ -127,9 +132,10 @@ public final class SceneEvaluator {
                 if let minE = decl.minExpr, let maxE = decl.maxExpr {
                     let lo = try expectNumber(try evalExpr(minE), loc: decl.loc)
                     let hi = try expectNumber(try evalExpr(maxE), loc: decl.loc)
+                    guard lo <= hi else { throw DSLError("invalid parameter bounds", loc: decl.loc) }
                     paramRanges[decl.name] = (lo, hi)
                 } else {
-                    paramRanges[decl.name] = (val * 0.4, val * 1.8 + 1e-4)
+                    paramRanges[decl.name] = (min(val * 0.4, val * 1.8), max(val * 0.4, val * 1.8) + 1e-4)
                 }
 
             case let .assign(name, expr, _):
@@ -158,7 +164,33 @@ public final class SceneEvaluator {
             }
         }
 
+        for key in paramOverrides.keys.sorted() where params[key] == nil {
+            throw DSLError("unknown parameter '\(key)'")
+        }
+        for block in solveBlocks {
+            guard !block.vars.isEmpty, !block.clauses.isEmpty,
+                  Set(block.vars).count == block.vars.count else {
+                throw DSLError("solve needs distinct parameters and at least one goal", loc: block.loc)
+            }
+            for key in block.vars where params[key] == nil {
+                throw DSLError("unknown solve parameter '\(key)'", loc: block.loc)
+            }
+        }
+        for clause in ensuresClauses + solveBlocks.flatMap(\.clauses) {
+            for name in clause.partNames where partsByName[name] == nil {
+                throw DSLError("unknown part '\(name)' in \(clause.text)", loc: clause.loc,
+                               hint: "available parts: " + parts.map(\.name).joined(separator: ", "))
+            }
+        }
+        if !links.isEmpty {
+            let assigned = links.flatMap { $0.parts }
+            guard Set(assigned).count == assigned.count,
+                  Set(assigned) == Set(parts.filter { !$0.isHelper }.map { $0.name }) else {
+                throw DSLError("every visible part must belong to exactly one link")
+            }
+        }
         return EvaluatedScene(
+            links: links,
             parts: parts,
             partsByName: partsByName,
             materials: materials,
@@ -175,6 +207,53 @@ public final class SceneEvaluator {
 
     private func handleDirective(_ name: String, args: [CallArg], loc: SourceLoc) throws {
         switch name {
+        case "link":
+            let vals = try evalArgs(args)
+            guard case let .string(id)? = vals.pos(0), RobotLink.validName(id),
+                  !links.contains(where: { $0.id == id }),
+                  case let .list(items)? = vals.named("parts"), !items.isEmpty else {
+                throw DSLError("link needs a unique identifier and parts=[\"name\", ...]", loc: loc)
+            }
+            let names = try items.map { item -> String in
+                guard case let .string(key) = item, partsByName[key]?.isHelper == false else {
+                    throw DSLError("link references an unknown or hidden part", loc: loc)
+                }
+                return key
+            }
+            let origin = try expectVec3(vals.named("origin") ?? .vec3(.zero), loc: loc)
+            let parent: String?
+            if links.isEmpty {
+                guard vals.named("parent") == nil, vals.named("joint") == nil else {
+                    throw DSLError("first link is a fixed root", loc: loc)
+                }
+                parent = nil
+            } else {
+                guard case let .string(key)? = vals.named("parent"), links.contains(where: { $0.id == key }) else {
+                    throw DSLError("declare the parent link first", loc: loc)
+                }
+                parent = key
+            }
+            guard case let .string(kind) = vals.named("joint") ?? .string("fixed"),
+                  ["fixed","hinge","slide"].contains(kind) else {
+                throw DSLError("expected hinge, slide or fixed joint", loc: loc)
+            }
+            var axis = Vec3(0,0,1)
+            var lower = 0.0, upper = 0.0
+            if kind != "fixed" {
+                axis = try expectVec3(vals.named("axis"), loc: loc)
+                guard simd_length(axis) > 1e-6, case let .list(range)? = vals.named("limits"), range.count == 2 else {
+                    throw DSLError("moving link needs a nonzero axis and limits=(min,max)", loc: loc)
+                }
+                axis = simd_normalize(axis)
+                let factor = kind == "hinge" ? Double.pi/180 : 1.0
+                lower = try expectNumber(range[0], loc: loc) * factor
+                upper = try expectNumber(range[1], loc: loc) * factor
+                guard lower <= 0, upper >= 0, lower < upper else {
+                    throw DSLError("joint limits must include the reference position zero", loc: loc)
+                }
+            }
+            links.append(RobotLink(id: id, parent: parent, parts: names, origin: origin, axis: axis,
+                                   kind: kind, lower: lower, upper: upper))
         case "camera":
             let vals = try evalArgs(args)
             if let eyeV = vals.pos(0) ?? vals.named("at") ?? vals.named("pos") {
@@ -397,7 +476,43 @@ public final class SceneEvaluator {
             let node: SDFNode = .torus(majorR: max(R, 1e-5), minorR: max(r, 1e-5))
             return .shape(node, node.conservativeAABB(), 0)
 
+        case "extrude", "revolve":
+            guard case let .list(items)? = a.named("profile") ?? a.pos(0) else {
+                throw DSLError("expected a profile of (x,y) pairs", loc: loc)
+            }
+            var points = try items.map { item -> Vec2 in
+                guard case let .list(pair) = item, pair.count == 2 else {
+                    throw DSLError("expected a 2D point", loc: loc)
+                }
+                return try Vec2(Float(expectNumber(pair[0], loc: loc)), Float(expectNumber(pair[1], loc: loc)))
+            }
+            if points.first == points.last && !points.isEmpty { points.removeLast() }
+            let lathe = name == "revolve"
+            let hh = lathe ? 0 : Float(try expectNumber(a.named("h") ?? a.pos(1), loc: loc)) / 2
+            guard (lathe || (hh.isFinite && hh > 0)), Profile.isSimple(points),
+                  !lathe || points.allSatisfy({ $0.x >= 0 }) else {
+                throw DSLError("expected a simple 3..512 point polygon, positive extrusion height or nonnegative radii", loc: loc)
+            }
+            let node = SDFNode.profile(points, halfHeight: hh, revolve: lathe)
+            return .shape(node, node.conservativeAABB(), 0)
+
         case "capsule", "tube":
+            if let path = a.named("points") {
+                guard case let .list(items) = path, (2...512).contains(items.count) else {
+                    throw DSLError("tube points expects 2..512 points", loc: loc)
+                }
+                let points = try items.map { try expectVec3($0, loc: loc) }
+                let r = Float(try expectNumber(a.named("r"), loc: loc))
+                var tube: SDFNode?
+                for (pa,pb) in zip(points,points.dropFirst()) {
+                    guard r.isFinite, r > 0, simd_length(pa-pb).isFinite, simd_length(pa-pb) > 1e-7 else {
+                        throw DSLError("expected positive radius and distinct path vertices", loc: loc)
+                    }
+                    let segment = SDFNode.capsule(a: pa, b: pb, radius: r)
+                    tube = tube.map { .union($0, segment, k: 0) } ?? segment
+                }
+                return .shape(tube!, tube!.conservativeAABB(), 0)
+            }
             let p0 = try expectVec3(a.named("from") ?? a.named("a") ?? a.pos(0), loc: loc)
             let p1 = try expectVec3(a.named("to") ?? a.named("b") ?? a.pos(1), loc: loc)
             let r = Float(try expectNumber(a.named("r") ?? a.pos(2), loc: loc))
@@ -411,7 +526,7 @@ public final class SceneEvaluator {
             return .shape(node, node.conservativeAABB(), 0)
 
         default:
-            throw DSLError("unknown function '\(name)'", loc: loc, hint: "available shapes: box, cyl, cone, sphere, torus, capsule, hex")
+            throw DSLError("unknown function '\(name)'", loc: loc, hint: "available shapes: box, cyl, cone, sphere, torus, capsule, hex, tube, extrude, revolve")
         }
     }
 
@@ -525,9 +640,10 @@ public final class SceneEvaluator {
             let ry = Float(try a.pos(1).map { try expectNumber($0, loc: loc) } ?? 0)
             let rz = Float(try a.pos(2).map { try expectNumber($0, loc: loc) } ?? 0)
             let m = Mat4Util.rotationXYZ(Vec3(rx, ry, rz))
-            let inv = simd_inverse(m)
+            let inv = Mat4Util.rotX(-rx) * Mat4Util.rotY(-ry) * Mat4Util.rotZ(-rz)
             let n: SDFNode = .transform(node, matrix: m, invMatrix: inv, uniformScale: 1.0)
-            return .shape(n, n.exactAABB(), matIdx)
+            let rightAngles = [rx, ry, rz].allSatisfy { $0.truncatingRemainder(dividingBy: 90) == 0 }
+            return .shape(n, rightAngles ? aabb.transformed(by: m) : n.exactAABB(), matIdx)
 
         case "scale":
             let s = Float(try expectNumber(a.pos(0), loc: loc))
@@ -560,8 +676,19 @@ public final class SceneEvaluator {
             return .shape(n, n.exactAABB(), matIdx)
 
         case "radial":
-            let count = Int32(try expectNumber(a.pos(0), loc: loc))
-            let n: SDFNode = .radial(node, count: max(count, 1))
+            let rawCount = try expectNumber(a.pos(0), loc: loc)
+            guard let count = Int32(exactly: rawCount), count > 0 else {
+                throw DSLError("radial count must be a positive integer", loc: loc)
+            }
+            let n: SDFNode = .radial(node, count: count)
+            if case let .radial(child, _) = n, let prism = Prism.make(child, segments: 72),
+               count <= 512, count > 1, prism.loops.allSatisfy({ $0.allSatisfy { abs(atan2($0.y,$0.x)) < Float.pi / Float(count) } }) {
+                var bounds = AABB.empty
+                for k in 0..<Int(count) {
+                    bounds = bounds.union(aabb.transformed(by: Mat4Util.rotZ(Float(k)*360/Float(count))))
+                }
+                return .shape(n, bounds, matIdx)
+            }
             return .shape(n, n.exactAABB(), matIdx)
 
         case "twist":
@@ -577,8 +704,14 @@ public final class SceneEvaluator {
         case "array":
             let step = try expectVec3(a.named("step") ?? a.pos(0), loc: loc)
             let count = try expectVec3(a.named("count") ?? a.pos(1), loc: loc)
+            for i in 0..<3 {
+                guard count[i] >= 1, count[i] <= 1_000_000, count[i].rounded() == count[i],
+                      count[i] == 1 || step[i] > 0 else {
+                    throw DSLError("array requires positive integer counts and positive spacing on repeated axes", loc: loc)
+                }
+            }
             let n: SDFNode = .repeatLinear(node, step: step, count: count)
-            return .shape(n, n.exactAABB(), matIdx)
+            return .shape(n, n.conservativeAABB(), matIdx)
 
         // MARK: - Booleans (with optional `at=[...]` batch placement!)
         case "add", "union", "smooth_add":

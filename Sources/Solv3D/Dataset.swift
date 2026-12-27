@@ -1,5 +1,8 @@
 import Foundation
+import CoreFoundation
+#if canImport(simd) && !PORTABLE
 import simd
+#endif
 
 public struct DatasetAssetEntry: Codable {
     public let id: String
@@ -63,6 +66,7 @@ public enum DatasetFactory {
         let prog = try DSLParser.parse(src)
         let evaluator = SceneEvaluator()
         let baseScene = try evaluator.evaluate(program: prog)
+        guard baseScene.links.isEmpty else { throw DSLError("dataset accepts rigid objects only") }
         let paramNames = baseScene.paramRanges.keys.sorted()
 
         try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -90,17 +94,17 @@ public enum DatasetFactory {
             }
 
             let evalStart = CFAbsoluteTimeGetCurrent()
-            guard let scene = try? evaluator.evaluate(program: prog, paramOverrides: overrides),
+            guard let (scene, report) = try? ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides, meshResolution: meshRes),
                   !scene.visibleParts.isEmpty else {
                 rejectedCount += 1
                 rejectionReasons["eval_error", default: 0] += 1
                 continue
             }
 
-            let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 22, solveReport: nil, startTime: evalStart)
+            let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: report, startTime: evalStart, meshResolution: meshRes, metal: metal)
             if !diag.all_contracts_passed {
                 rejectedCount += 1
-                for c in diag.contracts where !c.passed {
+                for c in diag.contracts + (report?.goals ?? []) where !c.passed {
                     rejectionReasons[c.clause, default: 0] += 1
                 }
                 continue
@@ -118,8 +122,17 @@ public enum DatasetFactory {
             let xmlPath = (outDir as NSString).appendingPathComponent(xmlName)
             let urdfPath = (outDir as NSString).appendingPathComponent(urdfName)
 
-            let (tris, _, _) = try MeshExporter.exportScene(scene: scene, to: glbPath, metal: metal, resolution: meshRes)
-            _ = try MeshExporter.exportScene(scene: scene, to: stlPath, metal: metal, resolution: meshRes)
+            let tris: Int
+            do {
+                tris = try MeshExporter.exportScene(scene: scene, to: glbPath, metal: metal, resolution: meshRes).0
+                _ = try MeshExporter.exportScene(scene: scene, to: stlPath, metal: metal, resolution: meshRes)
+                guard tris <= 200_000 else { throw DSLError("MuJoCo STL exceeds face limit") }
+            } catch let error as DSLError {
+                for path in [glbPath, stlPath] { try? FileManager.default.removeItem(atPath: path) }
+                rejectedCount += 1
+                rejectionReasons[error.description, default: 0] += 1
+                continue
+            }
             try SimExporter.exportMJCF(scene: scene, diagnostics: diag, to: xmlPath, stlRelativePath: stlName, bodyName: assetId)
             try SimExporter.exportURDF(scene: scene, diagnostics: diag, to: urdfPath, stlRelativePath: stlName, robotName: assetId)
 
