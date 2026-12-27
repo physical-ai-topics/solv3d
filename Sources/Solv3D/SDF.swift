@@ -3,7 +3,7 @@ import Foundation
 import simd
 #endif
 
-public struct MaterialDef: Sendable, Codable {
+public struct MaterialDef: Equatable, Sendable, Codable {
     public var name: String
     public var color: Vec3         // linear RGB
     public var metallic: Float
@@ -387,7 +387,7 @@ public enum SDFOpcode: Int32 {
     case warpData = 40
 }
 
-public struct GPUOp: Sendable {
+public struct GPUOp: Equatable, Sendable {
     public var opcode: Int32
     public var i0: Int32
     public var i1: Int32

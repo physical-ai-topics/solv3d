@@ -5,6 +5,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MCP = os.path.join(ROOT, "mcp", "solv3d-mcp.py")
@@ -82,10 +83,16 @@ try:
     assert motion["isError"]
     assert json.loads(motion["content"][0]["text"])["frames"][-1]["overlapping_pairs"] == [["a", "b"]]
 
+    with tempfile.TemporaryDirectory() as folder:
+        clip = os.path.join(folder, "motion.glb")
+        exported = rpc("tools/call", {"name": "verify_motion", "arguments": {
+            "param": "t=0:1", "frames": 5, "clip": clip,
+            "script": "param t=0 in [0,1]\na=box(1,1,1)\nb=box(1,1,1) | at(2+t,0,0)"
+        }}, 16)["result"]
+        assert not exported["isError"] and os.path.getsize(clip) > 400, exported
     bad_scale = rpc("tools/call", {"name": "inspect", "arguments": {"path": "invalid.glb", "scale": 0}}, 12)
     assert bad_scale["result"]["isError"]
     if importlib.util.find_spec("OCP"):
-        import tempfile
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "model.step")
             written = rpc("tools/call", {"name": "eval", "arguments": {

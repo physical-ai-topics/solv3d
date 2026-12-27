@@ -221,7 +221,7 @@ public enum MeshExporter {
         scene: EvaluatedScene,
         to path: String,
         metal: MetalEngine?,
-        resolution: Int = 72
+        resolution: Int = 72, includeStage: Bool = true
     ) throws -> (triangles: Int, vertices: Int, ms: Double) {
         let t0 = monotonicSeconds()
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
@@ -241,7 +241,7 @@ public enum MeshExporter {
 
         switch ext {
         case "glb", "gltf":
-            let data = try encodeGLB(meshes:meshes,materials:scene.materials,jsonOnly:ext == "gltf")
+            let data = try encodeGLB(meshes:meshes,materials:scene.materials,jsonOnly:ext == "gltf",stage:includeStage ? scene : nil)
             try data.write(to:url,options:.atomic)
         case "ply","off","3mf","wrl","x3d","amf":
             try PortableMesh.encode(meshes,format:ext).write(to:url,options:.atomic)
@@ -330,7 +330,8 @@ public enum MeshExporter {
 
     // MARK: - Binary glTF 2.0 (.glb) with Y-up conversion & PBR Materials (Three.js / Blender ready!)
 
-    private static func encodeGLB(meshes: [ExtractedMesh], materials: [MaterialDef], jsonOnly:Bool) throws -> Data {
+    static func encodeGLB(meshes: [ExtractedMesh], materials: [MaterialDef], jsonOnly:Bool,
+                          stage:EvaluatedScene?, motion:MotionClip? = nil) throws -> Data {
         var bin = Data()
         var bufferViews: [[String: Any]] = []
         var accessors: [[String: Any]] = []
@@ -342,7 +343,8 @@ public enum MeshExporter {
         }
         func toYUp(_ v: Vec3) -> Vec3 { Vec3(v.x, v.z, -v.y) }
 
-        for (meshIdx, m) in meshes.enumerated() where !m.indices.isEmpty {
+        for m in meshes where !m.indices.isEmpty {
+            let meshIdx = gltfMeshes.count
             // Positions (Y-up)
             pad4(&bin)
             let posOffset = bin.count
@@ -497,6 +499,11 @@ public enum MeshExporter {
         }
 
         pad4(&bin)
+        var stageInfo: [String:Any] = [:]
+        if let stage {
+            stageInfo = try MotionClip.appendStage(stage, clip:motion, nodes:&nodes, data:&bin,
+                views:&bufferViews, accessors:&accessors, extensions:&extensions)
+        }
         var gltf: [String: Any] = [
             "asset": ["version": "2.0", "generator": "solv3d"],
             "scene": 0,
@@ -509,6 +516,7 @@ public enum MeshExporter {
             "buffers": [["byteLength": bin.count]]
         ]
 
+        for (key, value) in stageInfo { gltf[key] = value }
         if !images.isEmpty { gltf["images"] = images; gltf["textures"] = textures }
         if !extensions.isEmpty { gltf["extensionsUsed"] = extensions.sorted() }
         if jsonOnly {

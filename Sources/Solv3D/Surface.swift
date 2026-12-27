@@ -4,7 +4,7 @@ import Surface
 import simd
 #endif
 
-struct SurfaceStyle: Codable, Sendable {
+struct SurfaceStyle: Equatable, Codable, Sendable {
     var transmission: Float = 0
     var ior: Float = 1.5
     var coat: Float = 0

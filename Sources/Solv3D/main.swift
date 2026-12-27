@@ -80,7 +80,7 @@ func printUsage() {
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
       solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
-      solv3d animate --param phase=0:1 [--frames 48] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
+      solv3d animate --param phase=0:1 [--out movie.mp4|motion.glb] [--frames 48] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
       solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
       solv3d serve [--port 3333] <file.s3d>                Start interactive live GPU studio
@@ -505,7 +505,7 @@ func runMain() throws {
         print("{\"ok\":true,\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gif\":\"\(outGIF ?? "")\",\"gpu\":\"\(metal.gpuName)\"}")
 
     case "animate":
-        var outMP4 = "animate.mp4"
+        var output = "animate.mp4"
         var outReport: String? = nil
         var paramName = "phase"
         var paramLo = 0.0
@@ -522,7 +522,7 @@ func runMain() throws {
             switch a {
             case "--out", "-o":
                 i += 1; guard i < args.count else { throw CLIError("missing --out") }
-                outMP4 = args[i]
+                output = args[i]
             case "--report":
                 i += 1; guard i < args.count else { throw CLIError("missing --report") }
                 outReport = args[i]
@@ -556,7 +556,7 @@ func runMain() throws {
             case "--verify":
                 verify = true
             default:
-                if !a.hasPrefix("-") { filePath = a }
+                if !a.hasPrefix("-") || a == "-" { filePath = a }
             }
             i += 1
         }
@@ -572,12 +572,15 @@ func runMain() throws {
         if initial.solveBlocks.contains(where: { $0.vars.contains(paramName) }) {
             throw CLIError("cannot animate a parameter controlled by solve()")
         }
+        let writeClip = !checkOnly && ["glb","gltf"].contains(URL(fileURLWithPath:output).pathExtension.lowercased())
+        let writeMovie = !checkOnly && !writeClip
+        var clip = MotionClip(name:paramName,fps:fps)
         let metal = checkOnly ? nil : try MetalEngine()
         let proc = Process()
         let stdinPipe = Pipe()
-        if !checkOnly {
+        if writeMovie {
             try FileManager.default.createDirectory(
-                at: URL(fileURLWithPath: outMP4).deletingLastPathComponent(),
+                at: URL(fileURLWithPath: output).deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
 
@@ -589,7 +592,7 @@ func runMain() throws {
                 "-s", "\(width)x\(height)", "-r", "\(fps)",
                 "-i", "pipe:0",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-                outMP4
+                output
             ]
             proc.standardInput = stdinPipe
             try proc.run()
@@ -609,7 +612,7 @@ func runMain() throws {
         var frameLogs: [[String: Any]] = []
 
         for f in 0..<frames {
-            let u = Double(f) / Double(verify ? frames - 1 : frames)
+            let u = Double(f) / Double(verify || writeClip ? frames - 1 : frames)
             let pVal = paramLo + (paramHi - paramLo) * u
             let (scene, report) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: [paramName: pVal])
             guard scene.combinedNode != nil else { throw CLIError("frame \(f) has no visible parts") }
@@ -633,18 +636,23 @@ func runMain() throws {
                 frameLogs.append(entry)
             }
 
-            if let metal {
+            if writeClip {
+                try clip.sample(scene)
+            } else if let metal {
                 let (pix, ms) = try metal.renderBeauty(scene:scene,width:width,height:height,spp:spp)
                 gpuRenderMs += ms
                 try stdinPipe.fileHandleForWriting.write(contentsOf: Data(pix))
             }
         }
-        if !checkOnly {
+        if writeMovie {
             try stdinPipe.fileHandleForWriting.close()
             proc.waitUntilExit()
             guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
         }
 
+        if writeClip && failedFrames == 0 {
+            try clip.write(output,engine:metal)
+        }
         let totalMs = (monotonicSeconds() - t0) * 1000.0
         let achievedFps = gpuRenderMs == 0 ? 0.0 : DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
         let summary: [String: Any] = [
@@ -653,7 +661,8 @@ func runMain() throws {
             "all_frames_passed": verify && failedFrames == 0,
             "min_clearance_mm": minClearanceMm < 9000.0 ? DiagnosticsEngine.roundTo(minClearanceMm, 2) as Any : NSNull(),
             "gpu_render_ms": DiagnosticsEngine.roundTo(gpuRenderMs, 2), "verify_ms": DiagnosticsEngine.roundTo(verifyMs, 2),
-            "total_ms": DiagnosticsEngine.roundTo(totalMs, 2), "gpu_fps": achievedFps, "mp4": checkOnly ? NSNull() as Any : outMP4, "gpu": metal?.gpuName ?? "CPU"]
+            "total_ms": DiagnosticsEngine.roundTo(totalMs, 2), "gpu_fps": achievedFps, "mp4": writeMovie ? output as Any : NSNull(),
+            "clip": writeClip && failedFrames == 0 ? output as Any : NSNull(), "gpu": metal?.gpuName ?? "CPU"]
         if let outReport {
             try JSONSerialization.data(withJSONObject: ["summary": summary, "frames": frameLogs], options: [.sortedKeys])
                 .write(to: URL(fileURLWithPath: outReport), options: .atomic)

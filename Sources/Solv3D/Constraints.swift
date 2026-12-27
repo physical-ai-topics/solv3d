@@ -29,7 +29,7 @@ public struct CameraConfig: Sendable {
     var aperture: Float = 0
 }
 
-public struct LightConfig: Sendable {
+public struct LightConfig: Equatable, Sendable {
     public var pos: Vec3
     public var color: Vec3
     public var power: Float

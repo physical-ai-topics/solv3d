@@ -117,7 +117,7 @@ enum Exchange {
       try JSONSerialization.data(withJSONObject: nodes).write(to: input)
     } else {
       (triangles, vertices, _) = try MeshExporter.exportScene(
-        scene: scene, to: input.path, metal: metal, resolution: resolution)
+        scene: scene, to: input.path, metal: metal, resolution: resolution, includeStage: false)
     }
     let staged = tmp.appendingPathComponent("export." + output.pathExtension)
     let proc: Process

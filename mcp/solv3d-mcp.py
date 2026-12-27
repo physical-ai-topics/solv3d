@@ -78,6 +78,8 @@ TOOLS = [
                 "param": {"type": "string", "description": "Parameter and numeric interval, e.g. phase=0:1"},
                 "frames": {"type": "integer", "minimum": 4, "maximum": 360},
                 "all_pairs": {"type": "boolean", "default": True},
+                "clip": {"type": "string", "description": "Optional .glb or .gltf output on success for transformed parts."},
+                "fps": {"type": "integer", "minimum": 6, "maximum": 60},
             },
             "required": ["script", "param"],
             "additionalProperties": False,
@@ -172,15 +174,19 @@ def handle_call(name, arguments):
         if type(frames) is not int or not (4 <= frames <= 360) or type(all_pairs) is not bool:
             raise ValueError("Expected 4..360 frames and a boolean all_pairs")
         with tempfile.TemporaryDirectory(dir=out_dir) as temp:
-            source = os.path.join(temp, "input.s3d")
             report = os.path.join(temp, "motion.json")
-            with open(source, "w", encoding="utf-8") as f:
-                f.write(arguments["script"])
-            cli = ["animate", "--check-only", "--param", arguments["param"], "--frames", str(frames),
-                   "--report", report]
+            cli = ["animate", "--param", arguments["param"], "--frames", str(frames), "--report", report]
+            clip = arguments.get("clip")
+            if clip is not None:
+                fps = arguments.get("fps", 24)
+                if type(fps) is not int or not (6 <= fps <= 60) or not clip.lower().endswith((".glb", ".gltf")):
+                    raise ValueError("Expected a GLB/glTF path and 6..60 fps")
+                cli += ["--verify", "--out", os.path.abspath(clip), "--fps", str(fps)]
+            else:
+                cli.append("--check-only")
             if all_pairs:
                 cli.append("--all-pairs")
-            rc, out, err = run_solv3d(cli + [source], timeout=300)
+            rc, out, err = run_solv3d(cli + ["-"], stdin_text=arguments["script"], timeout=300)
             if os.path.isfile(report):
                 with open(report, encoding="utf-8") as f:
                     out = f.read()

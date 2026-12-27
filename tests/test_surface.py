@@ -162,6 +162,55 @@ camera((3,-4,6),look=(0,0,0),focus=7.81,aperture=0.1)
         center = evaluate(src)["diagnostics"]["parts"][0]["center_of_mass"]
         self.assertAlmostEqual(center[0], 0.5, delta=0.005)
 
+    def test_motion_clip(self):
+        model = self.folder / "motion.s3d"
+        path = self.folder / "motion.glb"
+        model.write_text("""param t = 0 in [0,1]
+part=box(1,2,3) | at(2,0,0) | rot(0,0,360*t) | at(0,0,t)
+camera((5+t,-6,7),look=(0,0,0))
+light(at=[(0,-4,4),(0,4,4)],power=1)
+ensures { watertight(part) }
+""")
+        cmd = ["animate", "--param", "t=0:1", "--frames", "9", "--fps", "8", "--out", path, model]
+        info = run(*cmd, "--verify")
+        self.assertTrue(info["all_frames_passed"])
+        self.assertIsNone(info["mp4"])
+        doc, binary = glb(path)
+        self.assertEqual(len(doc["extensions"]["KHR_lights_punctual"]["lights"]), 2)
+        self.assertEqual(len(doc["cameras"]), 1)
+        (animation,) = doc["animations"]
+
+        def values(i):
+            a = doc["accessors"][i]
+            v = doc["bufferViews"][a["bufferView"]]
+            offset = v["byteOffset"]
+            fmt = {"VEC3": "<fff", "VEC4": "<ffff", "SCALAR": "<f"}[a["type"]]
+            return list(struct.iter_unpack(fmt, binary[offset : offset + v["byteLength"]]))
+
+        tracks = {}
+        for channel in animation["channels"]:
+            target = channel["target"]
+            sampler = animation["samplers"][channel["sampler"]]
+            self.assertEqual(values(sampler["input"]), [(i / 8,) for i in range(9)])
+            tracks[target["node"], target["path"]] = values(sampler["output"])
+        self.assertEqual(tracks[1, "translation"][-1], (6, 7, 6))
+        p = tracks[0, "translation"]
+        for row, expected in [(p[2], (0, 0.25, -2)), (p[-1], (2, 1, 0))]:
+            for x, y in zip(row, expected):
+                self.assertAlmostEqual(x, y, places=5)
+        rotations = tracks[0, "rotation"]
+        self.assertAlmostEqual(rotations[4][1], 1, places=5)
+        for a, b in zip(rotations, rotations[1:]):
+            self.assertGreater(sum(x * y for x, y in zip(a, b)), 0)
+        orig = path.read_bytes()
+        model.write_text("param t=0 in [0,1]\na=box(1+t,1,1)")
+        failure = subprocess.run([BIN, *cmd], capture_output=True, timeout=30)
+        self.assertEqual(failure.returncode, 1)
+        self.assertIn(b"changes geometry", failure.stderr + failure.stdout)
+        model.write_text("param t=0 in [0,1]\na=box(1,1,1)\nb=box(1,1,1) | at(2-t*1.5,0,0)")
+        self.assertIsNone(run(*cmd, "--all-pairs", status=2)["clip"])
+        self.assertEqual(orig, path.read_bytes())
+
     def test_standalone(self):
         exe = Path(shutil.copy2(BIN, self.folder))
         env = dict(os.environ, SOLV3D_ROOT=str(self.folder), SOLV3D_PYTHON=str(self.folder / "absent"))
