@@ -54,7 +54,7 @@ To isolate the controller effect, repeating the original 3 mm pad at −3 mm als
 
 `swift build -c release` produces the native CLI. On macOS the release build used Apple Silicon and Metal. The [Actions workflow](../.github/workflows/verify-platforms.yml) targets x86-64 Windows Server 2025 with Swift 6.4.3 and Ubuntu 24.04 with the runner's Swift toolchain. Each runs CLI tests, an MCP stdio session, a CPU preview, STL and GLB export and the optional Python 3.12 exchange tests. A separate local Linux AArch64 VM used the Swift 6.3.3 static musl SDK. It ran eight GLB exports, a 96 × 72 CPU preview and a six-pose tool-changer check. The live studio is macOS-only. MuJoCo and Blender integration measurements here are from the Mac.
 
-For Windows PowerShell, install the Swift toolchain and Python 3.12, then run from this checkout.
+The Swift package builds C/C++17 dependencies from the checkout. On Windows use the Visual C++ v143 headers (14.44 with Swift 6.4.3). When a newer toolset is also present, use the [workflow's PowerShell selection](../.github/workflows/verify-platforms.yml) before building. Python 3.12 is needed for the following test harness and CAD integration. Native execution still requires the platform libraries and Swift runtime used for linking. The earlier Linux AArch64 result predates the new C++ target.
 
 ```powershell
 swift build -c release
@@ -62,11 +62,29 @@ $env:SOLV3D = Join-Path (swift build -c release --show-bin-path) "solv3d.exe"
 py -3.12 -m venv .cad-venv
 $env:SOLV3D_PYTHON = (Resolve-Path .cad-venv\Scripts\python.exe).Path
 & $env:SOLV3D_PYTHON -m pip install -r tools/requirements-cad.txt
+& $env:SOLV3D_PYTHON tests/test_surface.py
 & $env:SOLV3D_PYTHON tests/test_engine.py
 & $env:SOLV3D_PYTHON tests/test_exchange.py
 & $env:SOLV3D_PYTHON tests/test_mcp.py
 & $env:SOLV3D eval --json --export out/drive.step examples/drive_gear.s3d
 ```
+
+## Native surfaces and motion
+
+```sh
+python3 tests/test_surface.py -v
+.build/release/solv3d render --size 720x500 --spp 32 --out out/sensor.png --export out/sensor.glb examples/optical_sensor.s3d
+.build/release/solv3d animate --param t=0:1 --frames 121 --fps 24 --out out/arm.glb examples/robot_arm_6dof.s3d
+blender --background --factory-startup --python-exit-code 1 --python tests/verify_clip.py -- out/arm.glb
+```
+
+* The standalone test relocates the executable, sets a nonexistent Python path and renders a transparent-capable native preview plus ten mesh formats. GLB and glTF carry materials and embedded maps. OBJ includes UVs. Use the remaining mesh formats for geometry.
+* `text("B08",size=14mm,h=2mm)` extrudes centered, flattened glyph outlines. The size refers to capital height. Counters survive STEP export as polygonal holes. The built-in subset covers Latin text and selected Greek and Cyrillic characters. Installed fonts such as `font="HiraginoSans-W6"` require Core Text on macOS. Limits are one line, 100 Unicode scalars and 8,192 outline points.
+* The [handle](../examples/flex_handle.s3d) tapers in XY and shifts its horizontal sections along an increasing-Z path. For a lattice, list XYZ offsets in X-major order with X varying fastest, then Y and Z. Use 2 to 6 controls per axis. The inverse mapping rejects large gradients that could fold the grid.
+* `unwrap()` packs charts separately for each mesh. Use `padding=3` for three pixels at the nominal 1,024-pixel atlas resolution. `unwrap("box")` projects and overlaps faces. The latter is the default for mapped materials without explicit UVs. Use local PNG/JPEG files relative to the script directory or the working directory for stdin. Keep each file below 32 MiB. Set `texture=` for sRGB color, `normal_map=` for tangent-space normals and `orm=` for occlusion, roughness and metalness in RGB. Factors multiply the maps.
+* `render --engine trace` traces up to eight bounces through a triangle hierarchy. `render` automatically selects this path for advanced materials, lens blur, multiple lights, area lights and transparent backgrounds. Set `--spp 64` or higher for reflective surfaces. Use `--no-denoise` to disable edge-aware filtering. Diagnostic views use simpler shading. Glass uses approximate Fresnel sampling and opaque shadow rays. GLB represents round lights as points. Lens blur and procedural shading are render effects.
+* The [screw](../examples/lead_screw.s3d) has a 12 mm major diameter and 2 mm pitch. The single-start thread has flat roots and crests. Standalone thread meshes follow the helix directly. Threaded holes use the sampled field, so check mesh resolution against the pitch. This example specifies no manufacturing tolerance class.
+* GLB clips interpolate sampled position, rotation and uniform scale for each visible part and the explicit camera pose. Changing geometry, material, light or field of view causes an error. Apply animated transforms after boolean operations and sample fast turns frequently enough to keep steps below 180 degrees. The duration is `(frames - 1) / fps`. Use `--verify` to withhold a clip on failed checks. MCP accepts `clip` and `fps` in `verify_motion`. The 121-frame Blender check validates 19 meshes, camera travel and pad center spacing during opening and closing. This is a kinematic example. See the MuJoCo replay for object contact.
 
 ## Solid and mesh exchange
 
@@ -82,7 +100,7 @@ The exchange helper finds `.cad-venv` first. `SOLV3D_PYTHON` overrides interpret
 
 * STEP/STP, IGES/IGS and BREP support analytic solid export and readback via Open CASCADE. Primitive solids, placements, hard booleans, mirror, separated copies, extrusions, revolutions and ruled lofts retain solid topology. Polygonal outlines and sampled paths remain approximations. Spur gears use sampled involute flanks with simplified roots. These examples make no gear standard or tolerance claims.
 * The writer checks validity, solid count, dimensions within 0.001 mm and volume within 0.001% or 0.0000001 mL of the pre-serialization CAD solid. This checks the file round trip. It does not bound error against the source SDF. Export statistics for solid files report zero mesh vertices and triangles. Use `inspect` for solid metrics. Intersecting separate scene parts retain separate volumes.
-* Keep radial seeds inside their +X sector and repeated parts inside their cells. Shells, smooth booleans, general SDF offsets, twist and bend require a mesh. Imported triangle files cannot be turned back into analytic solids. CAD import supports inspection and conversion, without editable construction history.
+* Keep radial seeds inside their +X sector and repeated parts inside their cells. Shells, smooth booleans, general SDF offsets, threads, twist, bend, taper, curve and lattice require a mesh. Imported triangle files cannot be turned back into analytic solids. CAD import supports inspection and conversion, without editable construction history.
 * `inspect` reads self-contained GLB, glTF, 3MF, STL, OBJ, PLY and OFF, applies node transforms and converts glTF Y-up to Z-up. Unitless files default to metres. Use `--scale 0.001` for millimetres. It also writes geometry to USDA, USDZ, DAE, AMF, X3D and WRL. Conversion can flatten instances and discard materials. The inspection limit is two million expanded triangles.
 * Vertex connectivity uses exactly matching positions. Edge checks record up to eight samples per defect type in mm. Genus is the sum over components assuming closed orientable manifold surfaces. Self-intersections and singularities at shared vertices can pass these tests.
 * The `sweep` function translates a fixed XY profile along an increasing-Z path. `loft` interpolates corresponding vertices at increasing heights. Match the start vertex, winding and sample count. For unrestricted round paths use `tube(points=resample(path,count=32),r=2mm)`. A Bézier or Catmull–Rom spline is sampled before resampling by arc length.
@@ -106,14 +124,14 @@ The test reopens each file, finds nine bones and 19 mesh objects, translates the
 .venv/bin/python bench/bob/compare.py --bob /path/to/bob-macos-arm64 --runs 81 --baseline /path/to/earlier-solv3d
 ```
 
-The [runner](../bench/bob/compare.py) checks the official [Bob v1.3.1](https://github.com/Bndrwe/bob/releases/tag/v1.3.1) macOS ARM64 binary hash. The three [.pipe fixtures](https://github.com/Bndrwe/bob/tree/e12b6816b0ad36e447f79085de490c4e2308f094/bench) include their [MIT notice](../bench/bob/BOB_LICENSE). Matching scripts use the same dimensions and operations. Each fresh process evaluates, emits JSON, writes a GLB and exits. The runner rotates engine order, warms up three times and measures 81 runs per model and engine. [Raw measurements](../bench/bob/m4-prisms.json) include quartiles, geometry checks and binary hashes. Source commit `ca83fa8` had pending documentation and media changes. The optional earlier binary matches the solv3d hash in the [previous run](../bench/bob/m4.json).
+The [runner](../bench/bob/compare.py) checks the official [Bob v1.3.1](https://github.com/Bndrwe/bob/releases/tag/v1.3.1) macOS ARM64 binary hash. The three [.pipe fixtures](https://github.com/Bndrwe/bob/tree/e12b6816b0ad36e447f79085de490c4e2308f094/bench) include their [MIT notice](../bench/bob/BOB_LICENSE). Matching scripts use the same dimensions and operations. Each fresh process evaluates, emits JSON, writes a GLB and exits. The runner rotates engine order, warms up three times and measures 81 runs per model and engine. [Raw measurements](../bench/bob/m4-surfaces.json) include quartiles, geometry checks and binary hashes from a clean checkout at `9230ebd`. The [prior run](../bench/bob/m4-prisms.json) used `ca83fa8`. The optional earlier binary matches the solv3d hash in the [previous run](../bench/bob/m4.json).
 
 | Median ms | Earlier solv3d | Current build | Bob | Triangles, current / Bob |
 |---|---:|---:|---:|---:|
-| Gear blank | 12.58 | 5.16 | 6.86 | 528 / 448 |
-| Pipe tee | 11.92 | 5.68 | 8.53 | 1,728 / 1,772 |
-| Pegboard | 8.21 | 5.47 | 6.07 | 1,412 / 964 |
+| Gear blank | 12.56 | 5.43 | 6.90 | 528 / 448 |
+| Pipe tee | 11.96 | 6.00 | 8.63 | 1,728 / 1,772 |
+| Pegboard | 8.31 | 5.64 | 6.07 | 1,412 / 964 |
 
-Median elapsed time fell by 24.7%, 33.4% and 9.8% relative to Bob in this run. Both engines produced one connected surface per fixture with genus 1, 2 and 14 respectively. All six meshes had zero boundary edges, multiply shared edges or repeated directed edges. Absolute differences in mesh volume relative to Bob were below 0.19%. This agreement does not quantify deviation from an analytic reference.
+Median elapsed time fell by 21.4%, 30.5% and 7.1% relative to Bob in this run. Both engines produced one connected surface per fixture with genus 1, 2 and 14 respectively. All six meshes had zero boundary edges, multiply shared edges or repeated directed edges. Absolute differences in mesh volume relative to Bob were below 0.19%. This agreement does not quantify deviation from an analytic reference.
 
 These models exercise the constant-section and orthogonal cylinder paths. They are a small sample, with different triangulations, normal encodings and GLB sizes. Results do not establish general performance for arbitrary geometry, rendering or agent planning. Hosted-runner timings from `platform_smoke.py` cover solv3d alone and are sensitive to host load. Historical launch charts include different workloads and should not be used for speed claims.

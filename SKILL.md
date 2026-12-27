@@ -16,4 +16,8 @@ Run `solv3d spec` for language syntax. See [validation notes](docs/validation.md
 
 7. For mechanical models use `gear` (bore diameter), `rect2d`, `circle2d`, `loft`, `sweep`, `spline`, `bezier` and `resample`. Match winding and vertex order between loft sections. Sweep uses parallel XY sections with increasing Z. Give `cut` a list for differently shaped tools.
 8. Export analytic solids with `--export part.step` and verify with `solv3d inspect part.step`. Use the exchange environment in [validation](docs/validation.md#solid-and-mesh-exchange). Check solid count, size in mm and volume in mL. For mesh errors use `boundary_samples_mm`, `nonmanifold_samples_mm` and `repeated_directed_samples_mm` to locate problems. Treat genus as conditional on a manifold surface.
-9. With Blender installed, export a rigged design as `.blend` or `.fbx`. Use `render --engine cycles --out studio.png --spp 32` for path tracing. Record which renderer was used.
+9. With Blender installed, export a rigged design as `.blend` or `.fbx`. Use `render --engine cycles --out studio.png --spp 32` for Blender path tracing. Record which renderer was used.
+
+10. For embedded letters use `text("B08",size=10mm,h=1mm)`. Use `taper`, `curve` or `lattice` to deform shapes. Export deformations and `thread(d=12mm,pitch=2mm,h=30mm)` as meshes.
+11. For pictures apply `unwrap() | mat("lacquer",texture="label.png")` and export GLB. Supply PNG or JPEG relative to the model. Use `render --engine trace --spp 64 --out image.png` for the native CPU path tracer. Add `--transparent` for RGBA cutouts.
+12. Export transform animation with `animate --param t=0:1 --frames 121 --fps 24 --out motion.glb model.s3d`. Add `--verify` to require successful contracts and solve goals. Use the MCP `verify_motion` tool's `clip` argument to save a GLB after successful checks. Treat part motion as sampled kinematics. Geometry changes require video output.

@@ -38,11 +38,24 @@ The [original launch reel](docs/media/solv3d_global_launch.mp4) combines a stage
 - Declare targets with `solve` and required checks with `ensures`. A failed goal or contract returns JSON and exit status 2 before evaluation exports. Invalid inputs return status 1. Equality is approximate. Volume is material volume.
 - Add `link` directives for articulated MJCF and URDF. Use `animate --check-only --all-pairs` to evaluate sampled poses without encoding video. Interference between samples can escape detection.
 - Audit a mesh or a CAD solid with `inspect`. For open triangle surfaces the report includes sample edge coordinates in millimetres. These checks cannot certify printability.
-- On three [mechanical examples](bench/bob/), this build took 10–33% less median time than Bob v1.3.1 on an M4 from process start through GLB export. The meshes differ. See [timings, geometry checks and limitations](docs/validation.md#cli-export-benchmark).
+- On three [mechanical examples](bench/bob/), the build at `9230ebd` took 7–31% less median time than Bob v1.3.1 on an M4 from process start through GLB export. The meshes differ. See [timings, geometry checks and limitations](docs/validation.md#cli-export-benchmark).
+
+### Native materials and animation
+
+The [optical sensor](examples/optical_sensor.s3d) combines embossed type, an anisotropic lid, a glass lens and a lacquered dial. The [flex handle](examples/flex_handle.s3d) uses a taper, a curved centerline and a lattice. The [lead screw](examples/lead_screw.s3d) turns once as its nut advances one pitch.
+
+```sh
+swift build -c release
+.build/release/solv3d render --engine trace --size 1152x800 --spp 64 --out out/sensor.png --export out/sensor.glb examples/optical_sensor.s3d
+.build/release/solv3d animate --param t=0:1 --frames 13 --fps 12 --verify --out out/screw.glb examples/lead_screw.s3d
+.build/release/solv3d animate --param t=0:1 --frames 121 --fps 24 --out out/arm.glb examples/robot_arm_6dof.s3d
+```
+
+These commands run without Python, Blender or FFmpeg. Open the last file in a glTF animation viewer to inspect the five-second assembly and joint sequence. GLB clips record part transforms and a moving camera. Use MP4 when the shape itself changes. [Examples, test procedure and limits](docs/validation.md#native-surfaces-and-motion).
 
 ### Mechanical modeling and exchange
 
-Try a [spur gear](examples/drive_gear.s3d), a [loft with a swept rib](examples/loft_adapter.s3d) or a [Bézier cable](examples/cable_route.s3d). The Swift CLI includes native GLB, OBJ, STL, URDF and MJCF export. STEP, IGES, BREP and additional mesh formats use an optional Python environment.
+Try a [spur gear](examples/drive_gear.s3d), a [loft with a swept rib](examples/loft_adapter.s3d) or a [Bézier cable](examples/cable_route.s3d). The Swift CLI exports GLB, glTF, OBJ, STL, 3MF, PLY, OFF, AMF, X3D, WRL, URDF and MJCF directly. Inspection, STEP, IGES, BREP, USDA, USDZ and DAE use an optional Python environment.
 
 ```sh
 swift build -c release
@@ -58,7 +71,7 @@ With Blender installed, `--export out/arm.blend` and `--export out/arm.fbx` turn
 
 ### Platforms
 
-The Swift CLI uses Metal on supported Macs and a CPU renderer for basic previews on Windows and Linux. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
+The Swift CLI uses Metal on supported Macs and a CPU preview on Windows and Linux. All three platforms include the CPU path tracer. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
 
 ## Physical AI Synthetic Asset Factory (`solv3d dataset` + MuJoCo / URDF)
 
@@ -186,4 +199,4 @@ The early comparisons and diagrams are historical. See the [current measurements
 
 - **Author:** Issei Kuwatani (**inovie.inc**) — [physical-ai.media](https://physical-ai.media/)
 - **Repository:** [github.com/physical-ai-topics/solv3d](https://github.com/physical-ai-topics/solv3d)
-- **License:** MIT. See [LICENSE](LICENSE). The bundled [libtess2](Vendor/CTess/README.md) retains its [own license](Vendor/CTess/LICENSE.txt).
+- **License:** MIT. See [LICENSE](LICENSE). See [libtess2](Vendor/CTess/README.md), [xatlas and stb_image](Vendor/Surface/README.md) and [Source Sans outlines](Vendor/SourceSans/README.md) for bundled code and font credits. Run `solv3d licenses` for notices.
