@@ -147,6 +147,8 @@ func runMain() throws {
         proc.waitUntilExit()
         exit(proc.terminationStatus)
 
+    case "licenses":
+        print(Embedded.licenses)
     case "spec":
         print(SpecText.full)
 
@@ -204,7 +206,7 @@ func runMain() throws {
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file (or '-' for stdin)") }
         let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: srcPath)
         let (scene, solveReport) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides, meshResolution: meshRes)
         let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: solveReport, startTime: t0, meshResolution: meshRes)
 
@@ -334,7 +336,7 @@ func runMain() throws {
 
         let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: srcPath)
         let evaluator = SceneEvaluator()
         let metal = try MetalEngine()
 
@@ -429,7 +431,7 @@ func runMain() throws {
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
         let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: srcPath)
         let (scene, _) = try ParameterSolver.solveIfNeeded(program: prog)
         guard let root = scene.combinedNode else { throw CLIError("scene has no visible parts") }
         let ops = SDFCompiler.compile(root)
@@ -554,7 +556,7 @@ func runMain() throws {
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
         let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: srcPath)
         let initial = try SceneEvaluator().evaluate(program: prog, paramOverrides: [paramName: paramLo])
         guard initial.params[paramName] != nil, paramHi.isFinite, paramLo.isFinite else { throw CLIError("invalid animation parameter") }
         if verify && initial.ensuresClauses.isEmpty && initial.solveBlocks.isEmpty && !(allPairs && initial.visibleParts.count > 1) {
@@ -718,13 +720,13 @@ func runMain() throws {
         let metal = try MetalEngine()
 
         // Warmup GPU once
-        let wProg = try DSLParser.parse(src)
+        let wProg = try DSLParser.parse(src, file: args[1])
         let (wScene, _) = try ParameterSolver.solveIfNeeded(program: wProg)
         _ = try metal.renderBeauty(scene: wScene, width: 256, height: 192, spp: 1)
 
         // Timed runs
         let tEval0 = monotonicSeconds()
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: args[1])
         let (scene, solveRep) = try ParameterSolver.solveIfNeeded(program: prog)
         let evalMs = (monotonicSeconds() - tEval0) * 1000.0
 

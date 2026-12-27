@@ -62,7 +62,7 @@ public enum DatasetFactory {
     ) throws -> DatasetManifest {
         let t0 = monotonicSeconds()
         let src = try String(contentsOfFile: templatePath, encoding: .utf8)
-        let prog = try DSLParser.parse(src)
+        let prog = try DSLParser.parse(src, file: templatePath)
         let evaluator = SceneEvaluator()
         let baseScene = try evaluator.evaluate(program: prog)
         guard baseScene.links.isEmpty else { throw DSLError("dataset accepts rigid objects only") }

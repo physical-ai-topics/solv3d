@@ -256,6 +256,44 @@ public enum MetalShaderSource {
                     }
                     break;
                 }
+                case 37: {
+                    if (pTop < 8) pStack[pTop++] = p;
+                    float4 row = ops[idx+1].p0;
+                    for (int j=2;j<=op.i0;j++) {
+                        float4 next = ops[idx+j].p0;
+                        if (p.z <= next.z) {
+                            row = mix(row,next,clamp((p.z-row.z)/(next.z-row.z),0.0f,1.0f));
+                            break;
+                        }
+                        row = next;
+                    }
+                    p.xy = op.p0.xy+(p.xy-row.xy)/row.w;
+                    idx += op.i0;
+                    break;
+                }
+                case 38: {
+                    if (pTop < 8) pStack[pTop++] = p;
+                    int nx = op.i0, ny = op.i1;
+                    float3 last = float3(nx-1,ny-1,op.i2-1);
+                    float3 q = p;
+                    for (int iter=0;iter<28;++iter) {
+                        float3 g = clamp((q-op.p0.xyz)*op.p1.xyz, float3(0), last);
+                        int3 cell = int3(min(floor(g),last-1.0f));
+                        float3 t = g-float3(cell);
+                        int k = idx+1+cell.x+nx*(cell.y+ny*cell.z);
+                        float3 a = mix(ops[k].p0.xyz,ops[k+1].p0.xyz,t.x);
+                        float3 b = mix(ops[k+nx].p0.xyz,ops[k+nx+1].p0.xyz,t.x);
+                        k += nx*ny;
+                        float3 c = mix(ops[k].p0.xyz,ops[k+1].p0.xyz,t.x);
+                        float3 d = mix(ops[k+nx].p0.xyz,ops[k+nx+1].p0.xyz,t.x);
+                        float3 next = p-mix(mix(a,b,t.y),mix(c,d,t.y),t.z);
+                        if (all(q == next)) break;
+                        q = next;
+                    }
+                    p = q;
+                    idx += nx*ny*op.i2;
+                    break;
+                }
                 case 39: { // PopSpace
                     if (pTop > 0) p = pStack[--pTop];
                     dStack[dTop - 1].x *= op.p0.x;

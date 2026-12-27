@@ -7,7 +7,7 @@ import Foundation
 enum Exchange {
   static let solids = Set(["step", "stp", "brep", "iges", "igs"])
   static let extensions = solids.union([
-    "ply", "off", "3mf", "usda", "usdz", "dae", "amf", "wrl", "x3d", "gltf", "fbx", "blend",
+    "usda", "usdz", "dae", "fbx", "blend",
   ])
 
   private static func scriptRoot(_ relative: String) throws -> URL {
@@ -162,6 +162,8 @@ enum Exchange {
     case .hexPrism(let r, let h): return ["hex", r, h]
     case .loft(let profiles, let heights):
       return ["loft", profiles.map { loop in loop.map { [$0.x, $0.y] } }, heights]
+    case .contours(let paths,let h):
+      return ["contours",paths.map { loop in loop.map { [$0.x,$0.y] } },h]
     case .profile(let points, let h, let revolve):
       return [revolve ? "revolve" : "extrude", points.map { [$0.x, $0.y] }, h]
     case .transform(let a, let m, _, _):

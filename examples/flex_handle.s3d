@@ -1,0 +1,15 @@
+// Each row of offsets runs along X, then Y, then Z.
+_spine = bezier([(0,0,0),(0,0,24mm),(14mm,0,45mm),(10mm,0,72mm)],segments=12)
+grip = box(24mm,18mm,72mm,round=6mm) | z0(0)
+     | taper(top=0.78)
+     | curve(path=_spine)
+     | mat("rubber",color="#243648")
+cap = box(22mm,17mm,10mm,round=3mm)
+    | lattice(offsets=[(0,0,0),(0,0,0),(0,0,0),(0,0,0),
+                       (-2mm,0,0),(2mm,0,0),(-2mm,0,2mm),(2mm,0,2mm)])
+    | at(10mm,0,78mm) | mat("copper",clearcoat=0.7)
+ensures {
+  watertight(grip)
+  watertight(cap)
+  no_intersection(grip,cap)
+}

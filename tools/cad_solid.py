@@ -165,6 +165,36 @@ def build(node):
             h,
         ]
         op = "extrude"
+    if op == "contours":
+        paths, h = args
+
+        def area(loop):
+            return sum(x * y2 - y * x2 for (x, y), (x2, y2) in zip(loop, loop[1:] + loop[:1]))
+
+        def contains(loop, q):
+            u, v = q
+            return (
+                sum(
+                    (y > v) != (b > v) and u < x + (v - y) * (a - x) / (b - y)
+                    for (x, y), (a, b) in zip(loop, loop[1:] + loop[:1])
+                )
+                % 2
+            )
+
+        def outline(loop):
+            return wire([(x * MM, y * MM, -h * MM) for x, y in loop])
+
+        # Attach each counter to its smallest enclosing exterior.
+        positive = [loop for loop in paths if area(loop) > 0]
+        faces = [BRepBuilderAPI_MakeFace(outline(loop)) for loop in positive]
+        for hole in paths:
+            if area(hole) < 0:
+                parents = [i for i, loop in enumerate(positive) if contains(loop, hole[0])]
+                parent = min(parents, key=lambda i: area(positive[i]))
+                faces[parent].Add(outline(hole))
+        return compound(
+            [BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0, 0, 2 * h * MM)).Shape() for face in faces]
+        )
     if op in ("revolve", "extrude"):
         points, h = args
         outline = wire(

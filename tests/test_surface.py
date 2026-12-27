@@ -1,0 +1,136 @@
+"""Only the binary and the Python standard library are required for this suite."""
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+from test_engine import BIN, evaluate, run
+
+
+def glb(path):
+    b = path.read_bytes()
+    size = struct.unpack_from("<I", b, 12)[0]
+    return json.loads(b[20 : 20 + size]), b[28 + size :]
+
+
+class Surface(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_printable_type(self):
+        path = self.folder / "type.glb"
+        result = evaluate(
+            'label=text("B08",size=14mm,h=2mm)\nensures { watertight(label) }', "--export", path
+        )
+        self.assertEqual(result["diagnostics"]["parts"][0]["components"], 3)
+        doc, _ = glb(path)
+        p = doc["meshes"][0]["primitives"][0]
+        vertices = doc["accessors"][p["attributes"]["POSITION"]]["count"]
+        faces = doc["accessors"][p["indices"]]["count"] // 3
+        self.assertEqual(3 - (vertices - faces / 2) / 2, 5)
+        for text, height in [("", 1), ("  ", 1), ("A", 0)]:
+            script = f'part=text("{text}",size=1,h={height})'
+            self.assertFalse(evaluate(script, status=1)["ok"])
+
+    def test_uv_and_embedded_maps(self):
+        run(
+            "render",
+            "--json",
+            "--size",
+            "64x64",
+            "--out",
+            self.folder / "tile.png",
+            "examples/drive_gear.s3d",
+        )
+        model = self.folder / "test.s3d"
+        model.write_text(
+            'part=box(2,3,4) | unwrap() | mat("lacquer",texture="tile.png",orm="tile.png",normal_map="tile.png",sheen=0.4)\n'
+            'lens=cyl(1,1) | at(4,0,0) | mat("glass",ior=1.45)'
+        )
+        path = self.folder / "test.glb"
+        obj = self.folder / "test.obj"
+        run("eval", "--json", "--export", path, "--export", obj, model)
+        doc, b = glb(path)
+        prim = doc["meshes"][0]["primitives"][0]
+        mat = doc["materials"][prim["material"]]
+        self.assertEqual(len(doc["images"]), 1)
+        self.assertIn("KHR_materials_transmission", doc["extensionsUsed"])
+        self.assertIn("KHR_materials_sheen", mat["extensions"])
+        self.assertEqual(mat["normalTexture"], mat["pbrMetallicRoughness"]["baseColorTexture"])
+        image = doc["bufferViews"][doc["images"][0]["bufferView"]]
+        start = image["byteOffset"]
+        self.assertEqual(b[start : start + image["byteLength"]], (self.folder / "tile.png").read_bytes())
+
+        def values(i, fmt):
+            a = doc["accessors"][i]
+            v = doc["bufferViews"][a["bufferView"]]
+            off = v["byteOffset"]
+            return list(struct.iter_unpack(fmt, b[off : off + v["byteLength"]]))
+
+        coords = values(prim["attributes"]["TEXCOORD_0"], "<ff")
+        self.assertTrue(all(0 <= v <= 1 for pair in coords for v in pair))
+        ids = [i[0] for i in values(prim["indices"], "<H")]
+        for i in range(0, len(ids), 3):
+            a, c, d = [coords[j] for j in ids[i : i + 3]]
+            self.assertGreater(abs((c[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (c[1] - a[1])), 1e-8)
+        self.assertIn("\nvt ", obj.read_text())
+        for bad in ['unwrap("unknown")', 'mat("glass",ior=0)', 'mat(texture="../input.png")']:
+            self.assertFalse(evaluate("p=box(1,1,1) | " + bad, status=1)["ok"])
+
+    def test_deformations(self):
+        run(
+            "render",
+            "--json",
+            "--size",
+            "96x72",
+            "--out",
+            self.folder / "flex.png",
+            "--export",
+            self.folder / "handle.glb",
+            "examples/flex_handle.s3d",
+        )
+        for op in [
+            "taper(0)",
+            "curve([(0,0,0),(0,0,1)])",
+            "lattice(offsets=[(0,0,0)])",
+            "lattice(offsets=[" + ",".join(["(0,0,0)"] * 7 + ["(3,0,0)"]) + "])",
+        ]:
+            self.assertFalse(evaluate("part=box(1,1,1) | " + op, status=1)["ok"])
+        src = "part=box(1,1,1) | lattice(offsets=[" + ",".join(["(0.5,0,0)"] * 8) + "])"
+        center = evaluate(src)["diagnostics"]["parts"][0]["center_of_mass"]
+        self.assertAlmostEqual(center[0], 0.5, delta=0.005)
+
+    def test_standalone(self):
+        exe = Path(shutil.copy2(BIN, self.folder))
+        env = dict(os.environ, SOLV3D_ROOT=str(self.folder), SOLV3D_PYTHON=str(self.folder / "absent"))
+        args = [str(exe), "eval", "--json"]
+        files = [
+            self.folder / ("label." + ext)
+            for ext in ("glb", "stl", "obj", "off", "ply", "amf", "wrl", "x3d", "3mf", "gltf")
+        ]
+        for f in files:
+            args += ["--export", f]
+        model = self.folder / "model.s3d"
+        model.write_text('mark=text("A8",size=10mm,h=1mm) | unwrap()')
+        p = subprocess.run(args + [model], cwd=self.folder, env=env, capture_output=True, timeout=90)
+        self.assertEqual(p.returncode, 0, (p.stdout[:300], p.stderr[:300]))
+        self.assertTrue(json.loads(p.stdout)["ok"])
+        self.assertTrue(all(f.stat().st_size > 64 for f in files))
+        with zipfile.ZipFile(self.folder / "label.3mf") as z:
+            self.assertIsNone(z.testzip())
+            ET.fromstring(z.read("3D/3dmodel.model"))
+        obj = json.loads((self.folder / "label.gltf").read_bytes())
+        self.assertIn("TEXCOORD_0", obj["meshes"][0]["primitives"][0]["attributes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

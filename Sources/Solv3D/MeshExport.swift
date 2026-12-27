@@ -11,6 +11,7 @@ public struct ExtractedMesh: Sendable {
     public var indices: [UInt32]
     var offsets: [Vec3] = []
     var flatShaded = false
+    var uv: [Vec2] = []
     public var triangleCount: Int { indices.count / 3 }
 }
 
@@ -224,21 +225,26 @@ public enum MeshExporter {
     ) throws -> (triangles: Int, vertices: Int, ms: Double) {
         let t0 = monotonicSeconds()
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-        let meshes = try scene.visibleParts.map { part in
-            if ext == "glb", let pattern = part.disjointArray {
+        var meshes = try scene.visibleParts.map { part in
+            if ["glb","gltf"].contains(ext), let pattern = part.disjointArray {
                 var mesh = try extractMesh(part: pattern.prototype, metal: metal, resolution: resolution)
                 mesh.offsets = try pattern.offsets()
                 return mesh
             }
             return try extractMesh(part: part, metal: metal, resolution: resolution)
         }
+        if ["glb","obj","gltf"].contains(ext) {
+            meshes = try meshes.map { try $0.mapped(scene.materials[Int($0.materialIndex)].surface) }
+        }
         let url = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         switch ext {
-        case "glb":
-            let data = encodeGLB(meshes: meshes, materials: scene.materials)
-            try data.write(to: url)
+        case "glb", "gltf":
+            let data = try encodeGLB(meshes:meshes,materials:scene.materials,jsonOnly:ext == "gltf")
+            try data.write(to:url,options:.atomic)
+        case "ply","off","3mf","wrl","x3d","amf":
+            try PortableMesh.encode(meshes,format:ext).write(to:url,options:.atomic)
         case "stl":
             let data = encodeBinarySTL(meshes: meshes)
             try data.write(to: url)
@@ -292,12 +298,13 @@ public enum MeshExporter {
 
     private static func encodeOBJ(meshes: [ExtractedMesh]) -> String {
         var lines = ["# Exported by solv3d (watertight SDF mesh)"]
-        var vOffset = 1
+        var vOffset = 1, uvOffset = 1
         for m in meshes {
             lines.append("o \(m.name)")
             for p in m.positions {
                 lines.append(String(format: "v %.6f %.6f %.6f", p.x, p.y, p.z))
             }
+            for uv in m.uv { lines.append("vt \(uv.x) \(1-uv.y)") }
             for n in m.normals {
                 lines.append(String(format: "vn %.5f %.5f %.5f", n.x, n.y, n.z))
             }
@@ -305,17 +312,25 @@ public enum MeshExporter {
                 let a = Int(m.indices[i]) + vOffset
                 let b = Int(m.indices[i + 1]) + vOffset
                 let c = Int(m.indices[i + 2]) + vOffset
+                if !m.uv.isEmpty {
+                    let face = [a,b,c].map { v in
+                        "\(v)/\(v-vOffset+uvOffset)" + (m.flatShaded ? "" : "/\(v)")
+                    }
+                    lines.append("f " + face.joined(separator: " "))
+                    continue
+                }
                 if m.flatShaded { lines.append("f \(a) \(b) \(c)"); continue }
                 lines.append("f \(a)//\(a) \(b)//\(b) \(c)//\(c)")
             }
             vOffset += m.positions.count
+            uvOffset += m.uv.count
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
     // MARK: - Binary glTF 2.0 (.glb) with Y-up conversion & PBR Materials (Three.js / Blender ready!)
 
-    private static func encodeGLB(meshes: [ExtractedMesh], materials: [MaterialDef]) -> Data {
+    private static func encodeGLB(meshes: [ExtractedMesh], materials: [MaterialDef], jsonOnly:Bool) throws -> Data {
         var bin = Data()
         var bufferViews: [[String: Any]] = []
         var accessors: [[String: Any]] = []
@@ -384,6 +399,14 @@ public enum MeshExporter {
 
                 attributes["NORMAL"] = nrmAcc
             }
+            if !m.uv.isEmpty {
+                pad4(&bin)
+                let start = bin.count
+                m.uv.withUnsafeBytes { bin.append(contentsOf:$0) }
+                attributes["TEXCOORD_0"] = accessors.count
+                accessors.append(["bufferView":bufferViews.count, "componentType":5126,"count":m.uv.count,"type":"VEC2"])
+                bufferViews.append(["buffer":0,"byteOffset":start,"byteLength":bin.count-start,"target":34962])
+            }
             // Indices
             pad4(&bin)
             let idxOffset = bin.count
@@ -425,7 +448,12 @@ public enum MeshExporter {
         }
         pad4(&bin)
 
-        let gltfMaterials: [[String: Any]] = (materials.isEmpty ? [MaterialDef()] : materials).map { m in
+        var images: [[String: Any]] = []
+        var textures: [[String: Int]] = []
+        var imageIDs: [URL:Int] = [:]
+        var extensions: Set<String> = []
+        let active = Set(meshes.map { Int($0.materialIndex) })
+        let gltfMaterials: [[String: Any]] = try (materials.isEmpty ? [MaterialDef()] : materials).enumerated().map { id,m in
             var dict: [String: Any] = [
                 "name": m.name,
                 "pbrMetallicRoughness": [
@@ -434,6 +462,30 @@ public enum MeshExporter {
                     "roughnessFactor": Double(m.roughness)
                 ]
             ]
+            guard active.contains(id) else { return dict }
+            let features = m.surface.extensions([Double(m.color.x),Double(m.color.y),Double(m.color.z)])
+            if !features.isEmpty {
+                extensions.formUnion(features.keys)
+                dict["extensions"] = features
+            }
+            if var pbr = dict["pbrMetallicRoughness"] as? [String:Any] {
+                for (key,url) in m.surface.images.sorted(by: { $0.key < $1.key }) {
+                    if imageIDs[url] == nil {
+                        let image = try Picture(url)
+                        pad4(&bin)
+                        images.append(["bufferView":bufferViews.count,"mimeType":image.mime])
+                        imageIDs[url] = textures.count
+                        textures.append(["source":images.count-1])
+                        bufferViews.append(["buffer":0,"byteOffset":bin.count,"byteLength":image.bytes.count])
+                        bin.append(image.bytes)
+                    }
+                    let ref = ["index":imageIDs[url]!]
+                    if key == "normal_map" { dict["normalTexture"] = ref }
+                    if key == "texture" { pbr["baseColorTexture"] = ref }
+                    if key == "orm" { dict["occlusionTexture"] = ref; pbr["metallicRoughnessTexture"] = ref }
+                }
+                dict["pbrMetallicRoughness"] = pbr
+            }
             if m.emission > 0 {
                 dict["emissiveFactor"] = [
                     min(1.0, Double(m.color.x * m.emission)),
@@ -444,7 +496,8 @@ public enum MeshExporter {
             return dict
         }
 
-        let gltf: [String: Any] = [
+        pad4(&bin)
+        var gltf: [String: Any] = [
             "asset": ["version": "2.0", "generator": "solv3d"],
             "scene": 0,
             "scenes": [["nodes": Array(0..<nodes.count)]],
@@ -456,7 +509,13 @@ public enum MeshExporter {
             "buffers": [["byteLength": bin.count]]
         ]
 
-        var jsonData = (try? JSONSerialization.data(withJSONObject: gltf, options: [])) ?? Data("{}".utf8)
+        if !images.isEmpty { gltf["images"] = images; gltf["textures"] = textures }
+        if !extensions.isEmpty { gltf["extensionsUsed"] = extensions.sorted() }
+        if jsonOnly {
+            gltf["buffers"] = [["byteLength":bin.count, "uri":"data:application/octet-stream;base64," + bin.base64EncodedString()]]
+            return try JSONSerialization.data(withJSONObject:gltf)
+        }
+        var jsonData = try JSONSerialization.data(withJSONObject:gltf)
         while jsonData.count % 4 != 0 { jsonData.append(0x20) } // space padding for JSON chunk
 
         let totalLength = 12 + 8 + jsonData.count + 8 + bin.count

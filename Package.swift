@@ -11,9 +11,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "CTess", path: "Vendor/CTess", sources: ["Source"], publicHeadersPath: "Include"),
+        .target(name: "Surface", path: "Vendor/Surface", sources: ["src"], publicHeadersPath: "include",
+                cxxSettings: [.define("XA_MULTITHREADED", to: "0"), .define("NOMINMAX")]),
         .executableTarget(
             name: "Solv3D",
-            dependencies: ["CTess"],
+            dependencies: ["CTess", "Surface"],
             path: "Sources/Solv3D",
             swiftSettings: [
                 .unsafeFlags(["-O"], .when(configuration: .release))
@@ -24,5 +26,6 @@ let package = Package(
                 .linkedLibrary("compression", .when(platforms: [.macOS]))
             ]
         )
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

@@ -108,7 +108,7 @@ public enum PNGWriter {
         }
     }()
 
-    private static func crc32(_ data: Data) -> UInt32 {
+    static func crc32(_ data: Data) -> UInt32 {
         var c: UInt32 = 0xFFFFFFFF
         for b in data {
             c = crcTable[Int((c ^ UInt32(b)) & 0xFF)] ^ (c >> 8)

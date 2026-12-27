@@ -12,6 +12,16 @@ struct Prism {
   var low: Float
   var high: Float
 
+  // Normalize exterior and hole winding once, before CSG or diagnostics.
+  static func contours(_ loops: [[Vec2]], halfHeight: Float) throws -> SDFNode {
+    let prism = Prism(loops: loops, low: -halfHeight, high: halfHeight)
+    guard let result = prism.tessellate(TESS_WINDING_NONZERO, boundary: true) else {
+      throw DSLError("could not resolve planar contours")
+    }
+    let paths = result.elements.map { Array(result.vertices[$0[0]..<($0[0]+$0[1])]) }
+    return .contours(paths, halfHeight: halfHeight)
+  }
+
   static func make(_ node: SDFNode, segments: Int) -> Prism? {
     func centered(_ xy: [Vec2], _ h: Float) -> Prism {
       Prism(loops: [xy], low: -h, high: h)
@@ -26,6 +36,7 @@ struct Prism {
           let t = Float(i) * 2 * Float.pi / Float(segments)
           return Vec2(cos(t), sin(t)) * r
         }, h)
+    case .contours(let loops, let h): return Prism(loops: loops, low: -h, high: h)
     case .profile(let points, let h, false):
       let area = zip(points, points.dropFirst() + [points[0]]).reduce(Float(0)) { s, ab in
         s + ab.0.x * ab.1.y - ab.0.y * ab.1.x

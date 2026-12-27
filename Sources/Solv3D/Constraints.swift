@@ -96,6 +96,7 @@ public final class SceneEvaluator {
     private var materials: [MaterialDef] = [MaterialDef()]
     private var params: [String: Double] = [:]
     private var paramRanges: [String: (Double, Double)] = [:]
+    private var assetRoot: URL?
     private var camera = CameraConfig()
     private var lights: [LightConfig] = []
     private var renderSettings = RenderSettings()
@@ -106,6 +107,7 @@ public final class SceneEvaluator {
     public init() {}
 
     public func evaluate(program: Program, paramOverrides: [String: Double] = [:]) throws -> EvaluatedScene {
+        assetRoot = program.assetRoot
         env.removeAll()
         links.removeAll()
         parts.removeAll()
@@ -476,6 +478,21 @@ public final class SceneEvaluator {
             let node: SDFNode = .torus(majorR: max(R, 1e-5), minorR: max(r, 1e-5))
             return .shape(node, node.conservativeAABB(), 0)
 
+        case "text", "text3d":
+            guard case let .string(text)? = a.pos(0) ?? a.named("text") else {
+                throw DSLError("expected a text string",loc:loc)
+            }
+            let size = Float(try expectNumber(a.named("size") ?? a.pos(1), loc:loc))
+            let h = Float(try expectNumber(a.named("h") ?? a.named("depth") ?? a.pos(2), loc:loc))
+            let tracking = Float(try expectNumber(a.named("tracking") ?? .number(0),loc:loc))
+            var font: String?
+            if let arg = a.named("font") {
+                guard case let .string(name) = arg else { throw DSLError("font must be a string",loc:loc) }
+                font = name
+            }
+            let solid = try Lettering.solid(text,size:size,height:h,tracking:tracking,font:font)
+            return .shape(solid,solid.conservativeAABB(),0)
+
         case "circle2d":
             let radius = try expectNumber(a.named("r") ?? a.pos(0), loc: loc)
             let samples = try expectNumber(a.named("segments") ?? .number(48), loc: loc)
@@ -762,6 +779,30 @@ public final class SceneEvaluator {
             }
             return .shape(n, n.exactAABB(), matIdx)
 
+        case "taper", "curve", "lattice":
+            let warp: Warp
+            if op == "lattice" {
+                let grid = try expectVec3(a.named("grid") ?? .vec3(Vec3(repeating:2)), loc:loc)
+                guard case let .list(items)? = a.named("offsets") ?? a.pos(0) else {
+                    throw DSLError("lattice needs a list of control offsets",loc:loc)
+                }
+                warp = try Warp.cage(aabb,grid:grid,offsets:items.map { try expectVec3($0,loc:loc) })
+            } else if op == "taper" {
+                let bottom = Float(try expectNumber(a.named("bottom") ?? .number(1),loc:loc))
+                let top = Float(try expectNumber(a.named("top") ?? a.pos(0),loc:loc))
+                let c = aabb.center
+                warp = try Warp.guide(aabb,rows:[Vec4(c.x,c.y,aabb.min.z,bottom),Vec4(c.x,c.y,aabb.max.z,top)])
+            } else {
+                guard case let .list(items)? = a.named("path") ?? a.pos(0) else {
+                    throw DSLError("curve needs a path through the shape's full height",loc:loc)
+                }
+                warp = try Warp.guide(aabb,rows:items.map { Vec4(try expectVec3($0,loc:loc),1) })
+            }
+            let n: SDFNode = .warp(node,warp)
+            // Keep the analytic cage envelope. Projected SDF extrema can
+            // overshoot after step scaling and break a following curve.
+            return .shape(n,warp.bounds,matIdx)
+
         case "twist":
             let degPerM = Float(try expectNumber(a.pos(0), loc: loc))
             let n: SDFNode = .twist(node, amount: degPerM * .pi / 180.0)
@@ -896,6 +937,18 @@ public final class SceneEvaluator {
             return .shape(n, bb, matIdx)
 
         // MARK: - Materials
+        case "unwrap", "uv":
+            var m = materials[Int(matIdx)]
+            guard case let .string(mode) = a.named("mode") ?? a.pos(0) ?? .string("atlas"),
+                  ["atlas","box"].contains(mode),
+                  let padding = UInt32(exactly: try expectNumber(a.named("padding") ?? .number(3),loc:loc)),
+                  padding <= 32 else { throw DSLError("unwrap mode must be atlas or box with padding 0..32",loc:loc) }
+            m.surface.mapping = mode
+            m.surface.padding = padding
+            let index = Int32(materials.count)
+            materials.append(m)
+            return .shape(.material(node,matIndex:index),aabb,index)
+
         case "mat", "material":
             var m = MaterialDef()
             if let p0 = a.pos(0), case let .string(presetName) = p0 {
@@ -905,6 +958,29 @@ public final class SceneEvaluator {
                     m.name = presetName
                     warnings.append("line \(loc.line): unknown material preset '\(presetName)', using default")
                 }
+            }
+            let previous = materials[Int(matIdx)].surface
+            m.surface.mapping = previous.mapping
+            m.surface.padding = previous.padding
+            func factor(_ key:String, _ fallback: Float, _ range: ClosedRange<Float> = 0...1) throws -> Float {
+                guard let arg = a.named(key) else { return fallback }
+                let value = Float(try expectNumber(arg,loc:loc))
+                guard range.contains(value) else { throw DSLError("\(key) outside \(range)",loc:loc) }
+                return value
+            }
+            m.surface.coat = try factor("clearcoat",m.surface.coat)
+            m.surface.coatRoughness = try factor("coat_roughness",m.surface.coatRoughness)
+            m.surface.ior = try factor("ior",m.surface.ior,1...3)
+            m.surface.transmission = try factor("transmission",m.surface.transmission)
+            m.surface.sheen = try factor("sheen",m.surface.sheen)
+            m.surface.anisotropy = try factor("anisotropy",m.surface.anisotropy)
+            m.surface.repeatUV = try factor("tile",1,0.001...1000)
+            for slot in ["texture","normal_map","orm"] {
+                guard let arg = a.named(slot) else { continue }
+                guard case let .string(path) = arg else { throw DSLError("expected a local image path",loc:loc) }
+                try m.surface.image(path,slot:slot,relativeTo:assetRoot ?? URL(fileURLWithPath:FileManager.default.currentDirectoryPath))
+                if slot == "texture" { m.color = Vec3(repeating:1) }
+                if slot == "orm" { m.roughness = 1; m.metallic = 1 }
             }
             if let c = a.named("color") {
                 if case let .string(hex) = c {

@@ -11,6 +11,7 @@ public struct MaterialDef: Sendable, Codable {
     public var emission: Float
     public var pattern: Int32      // 0=solid, 1=wood, 2=checker, 3=brushed, 4=marble, 5=grid
     public var patternScale: Float
+    var surface = SurfaceStyle()
     public var densityKgM3: Double
 
     public init(
@@ -57,6 +58,19 @@ public struct MaterialDef: Sendable, Codable {
 
     public static func preset(_ name: String) -> MaterialDef? {
         switch name.lowercased() {
+        case "glass", "water":
+            var m = MaterialDef(name:name, color:Vec3(0.96,0.99,1), roughness:0.06)
+            m.surface.transmission = 1
+            m.surface.ior = name.lowercased() == "water" ? 1.333 : 1.5
+            return m
+        case "lacquer":
+            var m = MaterialDef(name:name, color:Vec3(0.16,0.19,0.22), roughness:0.3)
+            m.surface.coat = 1
+            return m
+        case "velvet":
+            var m = MaterialDef(name:name,color:Vec3(0.35,0.065,0.06),roughness:0.92)
+            m.surface.sheen = 0.8
+            return m
         case "ceramic", "porcelain":
             return MaterialDef(name: name, color: srgbToLinear(Vec3(0.95, 0.93, 0.89)), metallic: 0.0, roughness: 0.14)
         case "walnut", "wood":
@@ -106,6 +120,7 @@ public indirect enum SDFNode: Sendable {
     case cone(r0: Float, r1: Float, halfHeight: Float)
     case torus(majorR: Float, minorR: Float)
     case capsule(a: Vec3, b: Vec3, radius: Float)
+    case contours([[Vec2]], halfHeight: Float)
     case profile([Vec2], halfHeight: Float, revolve: Bool)
     case loft([[Vec2]], [Float])
     case hexPrism(radius: Float, halfHeight: Float)
@@ -121,6 +136,7 @@ public indirect enum SDFNode: Sendable {
     case transform(SDFNode, matrix: simd_float4x4, invMatrix: simd_float4x4, uniformScale: Float)
     case mirror(SDFNode, axisMask: Int32)
     case radial(SDFNode, count: Int32)
+    case warp(SDFNode, Warp)
     case twist(SDFNode, amount: Float)
     case bend(SDFNode, amount: Float)
     case repeatLinear(SDFNode, step: Vec3, count: Vec3)
@@ -150,6 +166,11 @@ public extension SDFNode {
                 for point in profile { bounds.include(Vec3(point.x, point.y, z)) }
             }
             return bounds
+        case let .contours(loops,h):
+            var b = AABB.empty
+            for loop in loops { for p in loop { b.include(Vec3(p.x,p.y,-h)) } }
+            b.max.z = h
+            return b
         case let .profile(points, h, revolve):
             let x = points.map { $0.x }, y = points.map { $0.y }
             let r = x.max()!, lo = y.min()!, hi = y.max()!
@@ -192,6 +213,7 @@ public extension SDFNode {
             let b = n.conservativeAABB()
             let r = hypot(max(abs(b.min.x), abs(b.max.x)), max(abs(b.min.y), abs(b.max.y)))
             return AABB(min: Vec3(-r, -r, b.min.z), max: Vec3(r, r, b.max.z))
+        case let .warp(_, w): return w.bounds
         case let .twist(n, _):
             let b = n.conservativeAABB()
             let r = hypot(max(abs(b.min.x), abs(b.max.x)), max(abs(b.min.y), abs(b.max.y)))
@@ -217,7 +239,7 @@ public extension SDFNode {
         if coarse.isEmpty { return coarse }
         // Fast path for pure axis-aligned primitives
         switch self {
-        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile, .loft:
+        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile, .contours, .loft:
             return coarse
         default:
             break
@@ -359,7 +381,10 @@ public enum SDFOpcode: Int32 {
     case pushTwist = 34
     case pushBend = 35
     case pushRepeat = 36
+    case pushGuide = 37
+    case pushCage = 38
     case popSpace = 39
+    case warpData = 40
 }
 
 public struct GPUOp: Sendable {
@@ -408,7 +433,7 @@ public enum SDFCompiler {
             switch op.opcode {
             case 0...6, 9: d += 1
             case 10...12: d -= 1
-            case 30, 32...36: p += 1
+            case 30, 32...38: p += 1
             case 31, 39: p -= 1
             default: break
             }
@@ -456,6 +481,15 @@ public enum SDFCompiler {
             // Conservative step for sloped sidewalls, exact zero set.
             let info = Vec4((high-low)/2, (high+low)/2, 1/sqrt(1+slope*slope), 0)
             ops.append(GPUOp(opcode: .profileEnd, i0: 2, p0:info))
+        case let .contours(loops, h):
+            ops.append(GPUOp(opcode: .profileBegin))
+            for loop in loops {
+                for i in loop.indices {
+                    let a = loop[i], b = loop[(i+1) % loop.count]
+                    ops.append(GPUOp(opcode: .profileEdge, p0: Vec4(a.x,a.y,b.x,b.y)))
+                }
+            }
+            ops.append(GPUOp(opcode: .profileEnd, p0: Vec4(h,0,0,0)))
         case let .profile(points, hh, revolve):
             ops.append(GPUOp(opcode: .profileBegin, i0: revolve ? 1 : 0))
             for i in points.indices {
@@ -509,6 +543,10 @@ public enum SDFCompiler {
             emit(n, into: &ops)
             ops.append(GPUOp(opcode: .popSpace, p0: Vec4(1.0, 0, 0, 0)))
 
+        case let .warp(n,w):
+            ops.append(contentsOf:w.ops)
+            emit(n, into:&ops)
+            ops.append(GPUOp(opcode:.popSpace,p0:Vec4(w.stepScale,0,0,0)))
         case let .twist(n, amount):
             ops.append(GPUOp(opcode: .pushTwist, p0: Vec4(amount, 0, 0, 0)))
             emit(n, into: &ops)
@@ -556,7 +594,8 @@ public enum SDFEvaluator {
             p = pStack[pTop]
         }
 
-        for op in ops {
+        for index in ops.indices {
+            let op = ops[index]
             switch op.opcode {
             case 0: // Box
                 let b = Vec3(op.p0.x, op.p0.y, op.p0.z)
@@ -720,6 +759,9 @@ public enum SDFEvaluator {
                     np.z = p.z - step.z * id
                 }
                 pushP(np)
+            case 37: pushP(Warp.unguide(p,ops,index))
+            case 38: pushP(Warp.uncage(p,ops,index))
+            case 40: break // inline control point
             case 39: // PopSpace
                 popP()
                 dStack[dTop - 1].x *= op.p0.x

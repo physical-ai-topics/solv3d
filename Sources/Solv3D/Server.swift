@@ -75,7 +75,7 @@ public final class LiveServer {
 
             do {
                 let src = try String(contentsOfFile: filePath, encoding: .utf8)
-                let prog = try DSLParser.parse(src)
+                let prog = try DSLParser.parse(src, file: filePath)
                 let (scene, _) = try ParameterSolver.solveIfNeeded(program: prog)
                 guard let root = scene.combinedNode else {
                     sendHTTP(fd, status: "500 Error", contentType: "text/plain", body: Data("empty scene".utf8))
@@ -107,7 +107,7 @@ public final class LiveServer {
             do {
                 let t0 = monotonicSeconds()
                 let src = try String(contentsOfFile: filePath, encoding: .utf8)
-                let prog = try DSLParser.parse(src)
+                let prog = try DSLParser.parse(src, file: filePath)
                 let (scene, solveRep) = try ParameterSolver.solveIfNeeded(program: prog)
                 let rep = DiagnosticsEngine.analyzeScene(scene, resolution: 24, solveReport: solveRep, startTime: t0)
                 let enc = JSONEncoder()

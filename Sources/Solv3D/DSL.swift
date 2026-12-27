@@ -298,6 +298,7 @@ public enum Stmt: Sendable {
 }
 
 public struct Program: Sendable {
+    var assetRoot: URL? = nil
     public let statements: [Stmt]
 }
 
@@ -641,11 +642,13 @@ final class Parser {
 }
 
 public enum DSLParser {
-    public static func parse(_ source: String) throws -> Program {
+    public static func parse(_ source: String, file: String? = nil) throws -> Program {
         let lexer = Lexer(source)
         let tokens = try lexer.tokenize()
         let parser = Parser(tokens)
-        return try parser.parseProgram()
+        var program = try parser.parseProgram()
+        if let file, file != "-" { program.assetRoot = URL(fileURLWithPath:file).deletingLastPathComponent() }
+        return program
     }
 }
 
