@@ -38,7 +38,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           swift --version
-          swift build -c release
+          if ($IsWindows) {
+            # Swift's bundled Clang supports the v143 STL. The runner
+            # also ships v145, which requires a newer Clang.
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -property installationPath
+            if (!$vs) { throw "Install the Visual C++ 14.44 toolset" }
+            $toolset = Get-ChildItem "$vs\VC\Tools\MSVC\14.44.*" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if (!$toolset) { throw "No v143 C++ toolset found" }
+            $env:VCToolsInstallDir = "$($toolset.FullName)\"
+            swift build -c release -Xcxx "-I$($toolset.FullName)\include"
+          } else {
+            swift build -c release
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $bin = swift build -c release --show-bin-path
           $env:SOLV3D = Join-Path $bin $(if ($IsWindows) { 'solv3d.exe' } else { 'solv3d' })
