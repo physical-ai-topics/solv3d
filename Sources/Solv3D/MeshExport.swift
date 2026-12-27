@@ -246,7 +246,7 @@ public enum MeshExporter {
             let text = encodeOBJ(meshes: meshes)
             try text.write(to: url, atomically: true, encoding: .utf8)
         default:
-            throw DSLError("unsupported export format '.\(ext)' (supported: .glb, .stl, .obj)")
+            throw DSLError("unsupported export format '.\(ext)' (see solv3d spec for exchange options)")
         }
 
         let tris = meshes.reduce(0) { $0 + $1.triangleCount }

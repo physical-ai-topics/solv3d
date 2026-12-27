@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SpecText {
-    /// Compact ~950-token complete specification for AI agents (`solv3d spec`)
+    /// Modeling reference for AI agents (`solv3d spec`)
     public static let full = """
     # solv3d Language Spec (Constraint-First GPU SDF + Contracts for AI Agents)
 
@@ -18,12 +18,17 @@ public enum SpecText {
     - `extrude([(0,0),(8mm,0),(0,5mm)], h=4mm)`  # simple XY polygon, centered on Z
     - `revolve([(0,0),(5mm,0),(4mm,6mm),(0,6mm)])`  # (radius,Z) around Z
     - `tube(points=[(0,0,0),(0,0,4mm),(4mm,0,4mm)], r=1mm)`
+    - `gear(teeth=20,module=2mm,h=8mm,bore=12mm,pressure=20)`  # bore diameter, sampled involute
+    - `rect2d(44mm,32mm,round=5mm)` and `circle2d(9mm,segments=36)` return XY point lists
+    - `loft(profiles=[foot,neck],z=[0,32mm])`  # same vertex counts, matching vertex order, increasing Z
+    - `sweep(rect2d(4mm,6mm),path=[(0,0,0),(5mm,0,20mm)])`  # parallel XY sections, increasing Z
+    - `bezier([(0,0,0),(0,0,10mm),(8mm,0,12mm)],segments=12)` and `spline(points)` return paths for tube
     - `hex(r, h)`                     # hexagonal prism (bolts/nuts)
 
     ## 2. Pipeline Operators (`shape | op(...)`, multiline allowed)
     Transforms & Modifiers:
     - `at(x, y, z)` / `move(x, y, z)` / `z0(z)` / `rot(rx, ry, rz)` / `scale(s)`
-    - `fillet(r)` / `round(r)`        # mathematically exact SDF rounding (never breaks!)
+    - `fillet(r)` / `round(r)`        # SDF offset
     - `shell(t)`                      # hollow shell of thickness t
     - `mirror("x"|"y"|"z"|"xy")`      # symmetry copy
     - `radial(n)`                     # n-fold radial copy around Z
@@ -80,6 +85,9 @@ public enum SpecText {
     `watertight` checks directed edge pairs on extracted meshes. Interference checks use samples.
     `animate --check-only --all-pairs --param t=0:1 --frames 48 --report checks.json model.s3d` includes both endpoints.
     `grasp --mass-g 500 --budget 10` runs the bundled MuJoCo bottle task. `inspect model.glb` audits a mesh.
+
+    Optional exchange tools support `eval --json --export part.step model.s3d` and `inspect part.step --export part.glb`.
+    Use hard booleans for STEP/IGES/BREP. For blends or deformation, export a mesh (GLB/STL/OBJ).
 
     Agent workflow:
     1. `solv3d eval --json model.s3d`           # ms-speed constraints + solve + contracts + physics JSON

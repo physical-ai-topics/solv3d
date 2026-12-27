@@ -30,6 +30,9 @@ jobs:
         with:
           swift-version: swift-6.3.3-release
           swift-build: 6.3.3-RELEASE
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
       - name: Build release binary and test the CLI
         shell: pwsh
         run: |
@@ -46,3 +49,17 @@ jobs:
           & $env:SOLV3D render --size 96x72 --spp 1 --out check.png --export check.stl --export check.glb examples/profile_fitting.s3d
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Item check.png, check.stl, check.glb
+      - name: Round-trip CAD solids and check mesh exchange
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: -r tools/requirements-cad.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bin = swift build -c release --show-bin-path
+          $env:SOLV3D = Join-Path $bin $(if ($IsWindows) { 'solv3d.exe' } else { 'solv3d' })
+          $env:SOLV3D_PYTHON = python -c "import sys, OCP; print(sys.executable)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_exchange.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/test_mcp.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

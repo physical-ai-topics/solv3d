@@ -24,7 +24,10 @@ parser.add_argument("--out-dir", type=Path, default=ROOT / "out/bob-comparison")
 parser.add_argument(
     "--baseline", type=Path, help="Optional earlier solv3d release binary for a matched comparison"
 )
+parser.add_argument("--runs", type=int, default=21, help="Processes per engine and model, minimum 3")
 args = parser.parse_args()
+if args.runs < 3:
+    parser.error("--runs must be at least 3")
 baseline = args.baseline.resolve() if args.baseline else None
 BOB = args.bob.resolve()
 SOLV = ROOT / ".build/release/solv3d"
@@ -115,7 +118,7 @@ results = {
     "solv3d": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip(),
     "macos": platform.mac_ver()[0],
     "processor": subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
-    "scope": "fresh process eval --json through GLB file and exit, default settings, caches warm, no rendered image, 3 warmups per model and engine, 21 runs per model and engine rotating order, milliseconds",
+    "scope": f"fresh process eval --json through GLB file and exit, default settings, caches warm, no rendered image, 3 warmups per model and engine, {args.runs} runs per model and engine rotating order, milliseconds",
     "tasks": {},
 }
 engines = ["bob", "solv3d"]
@@ -123,7 +126,7 @@ if baseline:
     engines.append("baseline")
     results["baseline_binary_sha256"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
 raw = {p: {e: [] for e in engines} for p in parts}
-for i in range(-3, 21):
+for i in range(-3, args.runs):
     for j, part in enumerate(parts):
         offset = (i + j) % len(engines)
         for e in engines[offset:] + engines[:offset]:

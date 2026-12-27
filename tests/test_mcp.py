@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end verification test for solv3d-mcp.py over stdio JSON-RPC."""
 import json
+import importlib.util
 import os
 import subprocess
 import sys
@@ -33,7 +34,7 @@ try:
 
     r1 = rpc("tools/list", {}, 2)
     tool_names = [t["name"] for t in r1["result"]["tools"]]
-    assert set(tool_names) >= {"grasp", "verify_motion", "spec", "eval", "diagnose", "render", "variants"}, tool_names
+    assert set(tool_names) >= {"inspect", "grasp", "verify_motion", "spec", "eval", "diagnose", "render", "variants"}, tool_names
 
     r2 = rpc("tools/call", {"name": "spec", "arguments": {}}, 3)
     assert not r2["result"]["isError"]
@@ -74,7 +75,18 @@ try:
     assert motion["isError"]
     assert json.loads(motion["content"][0]["text"])["frames"][-1]["overlapping_pairs"] == [["a", "b"]]
 
-    print("MCP end-to-end test PASSED (initialize, tools/list, spec, eval+contracts, diagnose 6-view GPU image)")
+    bad_scale = rpc("tools/call", {"name": "inspect", "arguments": {"path": "invalid.glb", "scale": 0}}, 12)
+    assert bad_scale["result"]["isError"]
+    if importlib.util.find_spec("OCP"):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "model.step")
+            written = rpc("tools/call", {"name": "eval", "arguments": {
+                "script": "part=box(20mm,10mm,3mm)", "exports": [path]}}, 13)["result"]
+            assert not written["isError"], written
+            read = rpc("tools/call", {"name": "inspect", "arguments": {"path": path}}, 14)["result"]
+            assert not read["isError"] and json.loads(read["content"][0]["text"])["solids"] == 1, read
+    print("MCP end-to-end test PASSED")
 finally:
     proc.terminate()
     proc.wait(timeout=5)

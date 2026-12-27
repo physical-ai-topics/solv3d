@@ -211,7 +211,7 @@ public extension SDFNode {
         }
     }
 
-    /// Tighten AABB by sampling SDF on a quick coarse grid + surface bisection so constraints are exact.
+    /// Tighten conservative bounds using plane witnesses or approximate surface sampling.
     func exactAABB() -> AABB {
         let coarse = conservativeAABB()
         if coarse.isEmpty { return coarse }
@@ -222,7 +222,6 @@ public extension SDFNode {
         default:
             break
         }
-        let ops = SDFCompiler.compile(self)
         if case .subtract(_,_,0) = self, let section = Prism.make(self, segments: 72) {
             var bounds = AABB.empty
             for loop in section.loops {
@@ -233,16 +232,23 @@ public extension SDFNode {
         }
         // If an actual surface witness exists on each bounding plane, the
         // conservative bounds are already tight (common for bores and slots).
+        let field = DistanceField(self)
+        let ops = field.ops
+        let tolerance = max(1e-7, coarse.size.max() * 2e-7)
         var tightFaces = 0
         for axis in 0..<3 {
             for side in [coarse.min[axis], coarse.max[axis]] {
+                if field.touchesPlane(axis, side, tolerance: tolerance) {
+                    tightFaces += 1
+                    continue
+                }
                 var p = coarse.center
                 p[axis] = side
                 let u = (axis + 1) % 3, v = (axis + 2) % 3
                 for (a, b): (Float, Float) in [(0,0), (0.25,0), (0,0.25), (0.25,0.25), (-0.25,-0.25), (0,0.35), (0.35,0), (0.1,0), (0,0.1), (0.35,-0.25), (-0.25,0.35)] {
                     p[u] = coarse.center[u] + a * coarse.size[u]
                     p[v] = coarse.center[v] + b * coarse.size[v]
-                    if abs(SDFEvaluator.eval(ops, p).x) <= max(1e-7, coarse.size.max() * 2e-7) {
+                    if abs(SDFEvaluator.eval(ops, p).x) <= tolerance {
                         tightFaces += 1
                         break
                     }

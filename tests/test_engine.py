@@ -37,9 +37,11 @@ class Engine(unittest.TestCase):
         for example in ("loft_adapter", "drive_gear", "cable_route"):
             d = run("eval", "--json", "examples/" + example + ".s3d")["diagnostics"]
             self.assertTrue(d["parts"] and d["contracts"] and d["all_contracts_passed"])
-        for bad in ["gear(teeth=2,module=1mm,h=5mm)",
-                    "sweep(rect2d(1,1),path=[(0,0,0),(1,0,0)])",
-                    "loft([rect2d(1,1),circle2d(2)],z=[0,1])"]:
+        for bad in [
+            "gear(teeth=2,module=1mm,h=5mm)",
+            "sweep(rect2d(1,1),path=[(0,0,0),(1,0,0)])",
+            "loft([rect2d(1,1),circle2d(2)],z=[0,1])",
+        ]:
             self.assertFalse(evaluate("part = " + bad, status=1)["ok"])
 
     def test_overlap_contact_and_unknown_names(self):

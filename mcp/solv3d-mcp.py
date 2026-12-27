@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 solv3d-mcp.py — Zero-dependency MCP server over stdio for solv3d.
-Exposes: spec, eval, diagnose (6-view sheet), render, variants, export.
+Exposes: spec, eval, diagnose (6-view sheet), render, variants, inspect, verify_motion, grasp.
 """
 import base64
 import json
@@ -55,6 +55,20 @@ GRASP = {
 
 TOOLS = [
     {
+        "name": "inspect",
+        "description": "Inspect a local mesh or STEP/IGES/BREP solid, optionally converting its geometry. Requires the Python exchange environment.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "minLength": 1},
+                "export": {"type": "string", "minLength": 1},
+                "scale": {"type": "number", "exclusiveMinimum": 0, "description": "Unitless mesh to metres"},
+            },
+            "required": ["path"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "verify_motion",
         "description": "Check sampled poses of an animated script, including both endpoints. Returns per-frame failures. No renderer or FFmpeg needed.",
         "inputSchema": {
@@ -76,7 +90,7 @@ TOOLS = [
     },
     {
         "name": "spec",
-        "description": "Return the compact solv3d DSL specification (~950 tokens): primitives, constraints, solve() optimizer, ensures{} contracts, materials.",
+        "description": "Return the compact solv3d DSL specification: primitives, constraints, solve() optimizer, ensures{} contracts, materials.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -86,7 +100,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "script": {"type": "string", "description": "solv3d (.s3d) script source"},
-                "exports": {"type": "array", "items": {"type": "string"}, "description": "Optional output file paths (.glb, .stl, .obj)"},
+                "exports": {"type": "array", "items": {"type": "string"}, "description": "GLB, STL, OBJ, MJCF XML and URDF. Optional exchange tools add STEP, IGES, BREP, 3MF, USDZ and other mesh formats."},
                 "res": {"type": "integer", "description": "Mesh export voxel resolution (default 72)"},
             },
             "required": ["script"],
@@ -106,7 +120,7 @@ TOOLS = [
     },
     {
         "name": "render",
-        "description": "Render a high-quality Metal GPU studio PBR image and optionally export GLB/STL/OBJ.",
+        "description": "Render a studio image on Metal or a basic CPU preview and optionally export geometry.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -139,6 +153,16 @@ TOOLS = [
 def handle_call(name, arguments):
     out_dir = os.environ.get("SOLV3D_OUT_DIR", tempfile.gettempdir())
     os.makedirs(out_dir, exist_ok=True)
+
+    if name == "inspect":
+        scale = arguments.get("scale", 1)
+        if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
+            raise ValueError("Expected a positive scale")
+        cli = ["inspect", os.path.abspath(arguments["path"]), "--scale", str(scale)]
+        if "export" in arguments:
+            cli += ["--export", os.path.abspath(arguments["export"])]
+        rc, out, err = run_solv3d(cli)
+        return {"content": [{"type": "text", "text": out or err}], "isError": rc != 0}
 
     if name == "verify_motion":
         frames = arguments.get("frames", 48)

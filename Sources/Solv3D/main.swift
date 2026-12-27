@@ -79,7 +79,7 @@ func printUsage() {
       solv3d render --out img.png [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
-      solv3d inspect <mesh.glb|stl|obj|ply|off> [--export output.stl] [--scale 1]
+      solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
       solv3d animate --param phase=0:1 [--frames 48] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
       solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
