@@ -106,6 +106,14 @@ class Studio(unittest.TestCase):
         doc, _ = glb(path)
         self.assertEqual([clip["name"] for clip in doc["animations"]], names)
         self.assertEqual(len(doc["skins"]), 1)
+        # Switching actions must reset previously keyed joints, including
+        # constant tracks in the destination action.
+        expected = {
+            (joint, prop) for joint in doc["skins"][0]["joints"] for prop in ("translation", "rotation")
+        }
+        for action in doc["animations"]:
+            keyed = {(ch["target"]["node"], ch["target"]["path"]) for ch in action["channels"]}
+            self.assertTrue(expected.issubset(keyed), action["name"])
         fbx = self.folder / "moves.fbx"
         run(*args[:-1], fbx, "--motions", ",".join(names), "examples/walker.s3d")
         blob = fbx.read_bytes()

@@ -256,7 +256,11 @@ struct MotionClip {
                 func channel(_ path: String, _ values: [[Float]]) {
                     if j == 0 { nodes[i][path] = values[0] }
                     let initial = nodes[i][path] as? [Float]
-                    guard values.contains(where: { $0 != initial }) else { return }
+                    // Include constant joint keys in each action, so that players
+                    // switching actions cannot retain the previous joint pose.
+                    let joint = i - clip.tracks.count
+                    let reset = names.count > 1 && clip.jointTracks[0].indices.contains(joint) && path != "scale"
+                    guard reset || values.contains(where: { $0 != initial }) else { return }
                     let output = floats(values.flatMap { $0 }, path == "rotation" ? "VEC4" : "VEC3")
                     channels.append([
                         "sampler": samplers.count, "target": ["node": i, "path": path] as [String: Any],

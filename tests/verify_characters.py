@@ -72,32 +72,41 @@ check("walker", 15, ".fbx")
 check("arm", 9, ".fbx")
 
 
-def trajectory(name):
+def trajectories(ext):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 24
-    if name.endswith(".fbx"):
-        bpy.ops.import_scene.fbx(filepath=str(folder / name), use_anim=True, anim_offset=0)
-        actions = {a.name.split("|")[-1]: a for a in bpy.data.actions}
-        assert set(actions) == {"walk", "run", "idle", "wave", "jump"}, actions
+    path = str(folder / ("motions." + ext))
+    if ext == "fbx":
+        bpy.ops.import_scene.fbx(filepath=path, use_anim=True, anim_offset=0)
     else:
-        bpy.ops.import_scene.gltf(filepath=str(folder / name))
+        bpy.ops.import_scene.gltf(filepath=path)
     (rig,) = [obj for obj in scene.objects if obj.type == "ARMATURE"]
-    if name.endswith(".fbx"):
-        rig.animation_data.action = actions["walk"]
-    result = []
-    for frame in range(25):
-        scene.frame_set(frame)
-        result.extend(
-            rig.matrix_world @ bone.head for bone in sorted(rig.pose.bones, key=lambda bone: bone.name)
-        )
+    actions = {a.name.split("|")[-1]: a for a in bpy.data.actions}
+    print(ext, sorted(actions))
+    assert set(actions) == {"walk", "run", "idle", "wave", "jump"}
+    for track in rig.animation_data.nla_tracks:
+        track.mute = True
+    result = {}
+    for name in ["walk", "idle", "wave", "run", "jump"]:
+        action = actions[name]
+        rig.animation_data.action = action
+        if len(action.slots):
+            rig.animation_data.action_slot = action.slots[0]
+        result[name] = []
+        for frame in range(25):
+            scene.frame_set(frame)
+            result[name].extend(
+                rig.matrix_world @ bone.head for bone in sorted(rig.pose.bones, key=lambda bone: bone.name)
+            )
     return result
 
 
-a = trajectory("walker.glb")
-b = trajectory("motions.fbx")
-assert len(a) == len(b) == 375
-error = max((x - y).length for x, y in zip(a, b))
-print("Maximum GLB/FBX joint difference (m)", error)
-assert error < 1e-5
+a = trajectories("glb")
+b = trajectories("fbx")
+for name in a:
+    assert len(a[name]) == len(b[name]) == 375
+    error = max((x - y).length for x, y in zip(a[name], b[name]))
+    print(name, "Maximum GLB/FBX joint difference (m)", error)
+    assert error < 1e-5
 print("Skinning checks passed")

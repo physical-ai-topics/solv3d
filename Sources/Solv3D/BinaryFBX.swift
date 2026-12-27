@@ -264,7 +264,8 @@ enum BinaryFBX {
                     let keys = poses.map { rotation ? $0.angles[index] : $0.offsets[index] }
                     let rest: Vec3 =
                         rotation ? .zero : bone.head - (bone.parent.map { first.bones[$0].head } ?? .zero)
-                    guard keys.contains(where: { $0 != rest }) else { continue }
+                    // A new action must reset properties keyed by the previous one.
+                    guard takes.count > 1 || keys.contains(where: { $0 != rest }) else { continue }
                     if keys.contains(where: { $0 != keys[0] }) { animated = true }
                     let props = ["d|X", "d|Y", "d|Z"]
                     let axes = props.indices.map { property(props[$0], "Number", [.d(Double(keys[0][$0]))]) }
