@@ -476,20 +476,81 @@ public final class SceneEvaluator {
             let node: SDFNode = .torus(majorR: max(R, 1e-5), minorR: max(r, 1e-5))
             return .shape(node, node.conservativeAABB(), 0)
 
-        case "extrude", "revolve":
-            guard case let .list(items)? = a.named("profile") ?? a.pos(0) else {
-                throw DSLError("expected a profile of (x,y) pairs", loc: loc)
+        case "circle2d":
+            let radius = try expectNumber(a.named("r") ?? a.pos(0), loc: loc)
+            let samples = try expectNumber(a.named("segments") ?? .number(48), loc: loc)
+            guard let n = Int(exactly: samples), (3...512).contains(n), radius > 0 else {
+                throw DSLError("expected positive radius and 3..512 segments", loc: loc)
             }
-            var points = try items.map { item -> Vec2 in
-                guard case let .list(pair) = item, pair.count == 2 else {
-                    throw DSLError("expected a 2D point", loc: loc)
+            return sketchValue((0..<n).map { Sketch.polar(radius,2*Double.pi*Double($0)/Double(n)) })
+        case "rect2d":
+            let w = Float(try expectNumber(a.named("w") ?? a.pos(0), loc: loc))
+            let d = Float(try expectNumber(a.named("d") ?? a.pos(1), loc: loc))
+            let r = Float(try expectNumber(a.named("round") ?? .number(0), loc: loc))
+            return try sketchValue(Sketch.roundedRect(width:w, depth:d, radius:r))
+        case "gear":
+            let raw = try expectNumber(a.named("teeth") ?? a.pos(0),loc:loc)
+            let module = try expectNumber(a.named("module") ?? a.pos(1),loc:loc)
+            let h = Float(try expectNumber(a.named("h") ?? a.pos(2),loc:loc))
+            let pressure = try expectNumber(a.named("pressure") ?? .number(20),loc:loc)
+            let bore = try expectNumber(a.named("bore") ?? .number(0),loc:loc)
+            guard let teeth = Int(exactly:raw), h > 0, bore >= 0, bore < (raw-2.5)*module else {
+                throw DSLError("expected integer teeth, positive h and bore diameter below the root diameter", loc:loc)
+            }
+            let outline = try Sketch.spur(teeth:teeth,module:module,pressure:pressure)
+            var gear = SDFNode.profile(outline,halfHeight:h/2,revolve:false)
+            if bore > 0 {
+                gear = .subtract(gear,.cylinder(radius: Float(bore/2),halfHeight:h,round:0),k:0)
+            }
+            return .shape(gear,gear.conservativeAABB(),0)
+        case "bezier", "spline":
+            let samples = try expectNumber(a.named("segments") ?? .number(24),loc:loc)
+            guard case let .list(items)? = a.named("points") ?? a.pos(0), (2...32).contains(items.count),
+                  let n = Int(exactly:samples), (2...256).contains(n) else {
+                throw DSLError("expected 2..32 control points and 2..256 segments",loc:loc)
+            }
+            let controls = try items.map { try expectVec3($0,loc:loc) }
+            return .list(Sketch.curve(controls,segments:n,bezier:name == "bezier").map { .vec3($0) })
+        case "loft", "sweep":
+            var sections: [[Vec2]] = [], heights: [Float] = []
+            if name == "loft" {
+                guard case let .list(profiles)? = a.named("profiles") ?? a.pos(0),
+                      case let .list(z)? = a.named("z") ?? a.pos(1), z.count == profiles.count else {
+                    throw DSLError("loft requires profiles and matching z heights",loc:loc)
                 }
-                return try Vec2(Float(expectNumber(pair[0], loc: loc)), Float(expectNumber(pair[1], loc: loc)))
+                heights = try z.map { Float(try expectNumber($0,loc:loc)) }
+                sections = try profiles.map { try sketchPoints($0,loc) }
+            } else {
+                let points = try sketchPoints(a.named("profile") ?? a.pos(0),loc)
+                guard case let .list(path)? = a.named("path") ?? a.pos(1),path.count <= 128 else {
+                    throw DSLError("sweep requires a 3D path",loc:loc)
+                }
+                for item in path {
+                    let v = try expectVec3(item,loc:loc)
+                    heights.append(v.z)
+                    sections.append(points.map { $0 + Vec2(v.x,v.y) })
+                }
             }
-            if points.first == points.last && !points.isEmpty { points.removeLast() }
+            guard (2...128).contains(sections.count), sections.count * sections[0].count <= 4096,
+                  zip(heights,heights.dropFirst()).allSatisfy({ $1 > $0 && $0.isFinite && $1.isFinite }),
+                  sections.allSatisfy({ $0.count == sections[0].count }) else {
+                throw DSLError("expected matching polygons, 2..128 increasing heights and at most 4096 total vertices",loc:loc)
+            }
+            if name == "loft" {
+                for (a,b) in zip(sections,sections.dropFirst()) {
+                    for t: Float in [0.25,0.5,0.75] {
+                        let between = zip(a,b).map { $0 + ($1-$0)*t }
+                        guard Profile.isSimple(between) else { throw DSLError("loft collapses between sections",loc:loc) }
+                    }
+                }
+            }
+            let node = SDFNode.loft(sections,heights)
+            return .shape(node,node.conservativeAABB(),0)
+        case "extrude", "revolve":
+            let points = try sketchPoints(a.named("profile") ?? a.pos(0),loc)
             let lathe = name == "revolve"
             let hh = lathe ? 0 : Float(try expectNumber(a.named("h") ?? a.pos(1), loc: loc)) / 2
-            guard (lathe || (hh.isFinite && hh > 0)), Profile.isSimple(points),
+            guard (lathe || (hh.isFinite && hh > 0)),
                   !lathe || points.allSatisfy({ $0.x >= 0 }) else {
                 throw DSLError("expected a simple 3..512 point polygon, positive extrusion height or nonnegative radii", loc: loc)
             }
@@ -888,6 +949,21 @@ public final class SceneEvaluator {
         let inv = Mat4Util.translation(-delta)
         let n: SDFNode = .transform(node, matrix: m, invMatrix: inv, uniformScale: 1.0)
         return (n, AABB(min: aabb.min + delta, max: aabb.max + delta))
+    }
+
+    private func sketchValue(_ points: [Vec2]) -> RuntimeValue {
+        .list(points.map { .list([.number(Double($0.x)), .number(Double($0.y))]) })
+    }
+
+    private func sketchPoints(_ value: RuntimeValue?, _ loc: SourceLoc) throws -> [Vec2] {
+        guard case let .list(items)? = value else { throw DSLError("expected a profile of (x,y) pairs",loc:loc) }
+        var points = try items.map { item -> Vec2 in
+            guard case let .list(pair) = item, pair.count == 2 else { throw DSLError("expected a 2D point",loc:loc) }
+            return try Vec2(Float(expectNumber(pair[0],loc:loc)),Float(expectNumber(pair[1],loc:loc)))
+        }
+        if points.first == points.last && !points.isEmpty { points.removeLast() }
+        guard Profile.isSimple(points) else { throw DSLError("expected a simple polygon of 3..512 vertices",loc:loc) }
+        return points
     }
 
     private func expectNumber(_ val: RuntimeValue?, loc: SourceLoc) throws -> Double {

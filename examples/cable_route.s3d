@@ -1,0 +1,4 @@
+// Cubic Bezier sampled as a chain of round capsules.
+path = bezier([(0,0,0),(0,0,32mm),(25mm,5mm,28mm),(45mm,0,15mm)],segments=12)
+cable = tube(points=path,r=2.5mm) | mat("rubber")
+ensures { watertight(cable) }

@@ -249,8 +249,11 @@ public enum DiagnosticsEngine {
         if !minWall.isFinite { minWall = min(bb.size.x, min(bb.size.y, bb.size.z)) }
 
         let overhangRatio = nonBottomSurface > 0 ? Double(overhangCount) / Double(nonBottomSurface) : 0.0
-        let fMin = simd_min(bb.min, actualMin)
-        let fMax = simd_max(bb.max, actualMax)
+        // A first-order projection at a CSG seam can overshoot a bounding
+        // plane. Never let it enlarge the declared conservative envelope.
+        let envelope = part.node.conservativeAABB()
+        let fMin = simd_max(envelope.min, simd_min(bb.min, actualMin))
+        let fMax = simd_min(envelope.max, simd_max(bb.max, actualMax))
         let sz = fMax - fMin
 
         return PartDiagnostics(

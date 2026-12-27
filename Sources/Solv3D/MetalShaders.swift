@@ -123,7 +123,13 @@ public enum MetalShaderSource {
                     break;
                 }
                 case 8: {
-                    float2 a = op.p0.xy, b = op.p0.zw, e = b-a, q = uv-a;
+                    float4 edge = op.p0;
+                    if (op.i0 == 2) {
+                        float4 span = op.p2;
+                        if ((span.z == 0 && p.z < span.x) || (span.w == 0 && p.z >= span.y)) break;
+                        edge += op.p1 * clamp((p.z-span.x)/(span.y-span.x),0.f,1.f);
+                    }
+                    float2 a = edge.xy, b = edge.zw, e = b-a, q = uv-a;
                     float2 delta = q - e * clamp(dot(q,e)/dot(e,e), 0.0f, 1.0f);
                     minD2 = min(minD2, dot(delta,delta));
                     if ((a.y > uv.y) != (b.y > uv.y) && q.x < e.x * q.y / e.y) inside = !inside;
@@ -131,7 +137,8 @@ public enum MetalShaderSource {
                 }
                 case 9: {
                     float d = (inside ? -1.f : 1.f) * sqrt(minD2);
-                    float z = abs(p.z) - op.p0.x;
+                    float z = abs(p.z-op.p0.y) - op.p0.x;
+                    if (op.i0 == 2) d *= op.p0.z;
                     float dist = op.i0 == 1 ? d : min(max(d,z),0.f) + length(max(float2(d,z),0.f));
                     dStack[dTop++] = float2(dist,0.f);
                     break;

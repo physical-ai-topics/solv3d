@@ -17,6 +17,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import (BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeCone,
                             BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus, BRepPrimAPI_MakeRevol, BRepPrimAPI_MakePrism)
+from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
 from OCP.BRepTools import BRepTools
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
@@ -103,6 +104,16 @@ def build(node):
         for center in (start,end):
             core = boolean("union", core, BRepPrimAPI_MakeSphere(center,r*MM).Shape())
         return core
+    if op == "loft":
+        profiles,heights=args
+        loft = BRepOffsetAPI_ThruSections(True, True)
+        loft.CheckCompatibility(False)
+        for profile,z in zip(profiles,heights):
+            loft.AddWire(wire([(x*MM,y*MM,z*MM) for x,y in profile]))
+        loft.Build()
+        if not loft.IsDone():
+            raise ValueError("Invalid loft sections")
+        return loft.Shape()
     if op == "hex":
         r,h = args
         radius = r/math.cos(math.pi/6)

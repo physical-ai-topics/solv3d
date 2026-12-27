@@ -1,0 +1,8 @@
+// Spur gear with a 20 degree pressure angle. Bore is a diameter.
+param teeth = 20 in [12,48]
+drive = gear(teeth=teeth, module=2mm, h=8mm, bore=12mm) | mat("steel")
+ensures {
+  watertight(drive)
+  components(drive) == 1
+  height(drive) == 8mm
+}

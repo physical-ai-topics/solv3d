@@ -24,6 +24,24 @@ def evaluate(src, *extra, status=0):
 
 
 class Engine(unittest.TestCase):
+    def test_windows_newlines(self):
+        # Exercise file decoding independently of Python's stdin translation.
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "crlf.s3d"
+            path.write_bytes(b"// first line\r\npart = box(1,2,3)\r\nensures { watertight(part) }\r\n")
+            diag = run("eval", "--json", path)["diagnostics"]
+            self.assertEqual([p["name"] for p in diag["parts"]], ["part"])
+            self.assertTrue(diag["contracts"][0]["passed"])
+
+    def test_mechanical_examples(self):
+        for example in ("loft_adapter", "drive_gear", "cable_route"):
+            d = run("eval", "--json", "examples/" + example + ".s3d")["diagnostics"]
+            self.assertTrue(d["parts"] and d["contracts"] and d["all_contracts_passed"])
+        for bad in ["gear(teeth=2,module=1mm,h=5mm)",
+                    "sweep(rect2d(1,1),path=[(0,0,0),(1,0,0)])",
+                    "loft([rect2d(1,1),circle2d(2)],z=[0,1])"]:
+            self.assertFalse(evaluate("part = " + bad, status=1)["ok"])
+
     def test_overlap_contact_and_unknown_names(self):
         scene = "pin = box(10mm,10mm,10mm)\nb = box(10mm,10mm,10mm) | at(OFFSET,0,0)\nensures { TEST }"
         for offset, predicate, code in [

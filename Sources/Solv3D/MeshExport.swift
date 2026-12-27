@@ -41,6 +41,7 @@ public enum MeshExporter {
         if let section = Prism.make(part.node, segments: max(24, 4 * ((resolution + 3) / 4))),
            let mesh = section.mesh(part) { return mesh }
         let fieldEvaluator = DistanceField(part.node)
+        if let mesh = fieldEvaluator.pipeMesh(part, resolution: resolution) { return mesh }
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.06, 0.002)
         let box = bb.expanded(by: pad)

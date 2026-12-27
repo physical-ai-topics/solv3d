@@ -1,0 +1,10 @@
+// Ruled transition between two rounded rectangles.
+foot = rect2d(44mm,32mm,round=5mm)
+neck = rect2d(23mm,24mm,round=4mm)
+adapter = loft(profiles=[foot,neck,neck],z=[0,32mm,42mm]) | mat("steel")
+rib = sweep(rect2d(5mm,10mm),path=[(29mm,0,0),(21mm,0,30mm),(21mm,0,42mm)]) | mat("brass")
+ensures {
+  watertight(adapter)
+  watertight(rib)
+  no_intersection(adapter,rib)
+}

@@ -75,7 +75,9 @@ final class Lexer {
     private var col = 1
 
     init(_ source: String) {
-        self.chars = Array(source)
+        // In Swift a CRLF pair is one Character. Normalize it before reading
+        // comments too, so a leading comment cannot swallow the whole file.
+        self.chars = source.map { $0 == "\r\n" || $0 == "\r" ? "\n" : $0 }
     }
 
     private var current: Character? { idx < chars.count ? chars[idx] : nil }

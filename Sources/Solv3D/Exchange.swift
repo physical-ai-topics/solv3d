@@ -81,6 +81,8 @@ enum Exchange {
         case let .cone(r,t,h): return ["cone",r,t,h]
         case let .torus(r,t): return ["torus",r,t]
         case let .hexPrism(r,h): return ["hex",r,h]
+        case let .loft(profiles,heights):
+            return ["loft",profiles.map { loop in loop.map { [$0.x,$0.y] } },heights]
         case let .profile(points,h,revolve):
             return [revolve ? "revolve" : "extrude",points.map { [$0.x,$0.y] },h]
         case let .transform(a,m,_,_):

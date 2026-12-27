@@ -107,6 +107,7 @@ public indirect enum SDFNode: Sendable {
     case torus(majorR: Float, minorR: Float)
     case capsule(a: Vec3, b: Vec3, radius: Float)
     case profile([Vec2], halfHeight: Float, revolve: Bool)
+    case loft([[Vec2]], [Float])
     case hexPrism(radius: Float, halfHeight: Float)
 
     case union(SDFNode, SDFNode, k: Float)
@@ -143,6 +144,12 @@ public extension SDFNode {
             return AABB(min: Vec3(-(R + r), -(R + r), -r), max: Vec3(R + r, R + r, r))
         case let .capsule(a, b, r):
             return AABB(min: simd_min(a, b) - Vec3(repeating: r), max: simd_max(a, b) + Vec3(repeating: r))
+        case let .loft(profiles, heights):
+            var bounds = AABB.empty
+            for (profile,z) in zip(profiles,heights) {
+                for point in profile { bounds.include(Vec3(point.x, point.y, z)) }
+            }
+            return bounds
         case let .profile(points, h, revolve):
             let x = points.map { $0.x }, y = points.map { $0.y }
             let r = x.max()!, lo = y.min()!, hi = y.max()!
@@ -210,7 +217,7 @@ public extension SDFNode {
         if coarse.isEmpty { return coarse }
         // Fast path for pure axis-aligned primitives
         switch self {
-        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile:
+        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile, .loft:
             return coarse
         default:
             break
@@ -232,10 +239,10 @@ public extension SDFNode {
                 var p = coarse.center
                 p[axis] = side
                 let u = (axis + 1) % 3, v = (axis + 2) % 3
-                for (a, b): (Float, Float) in [(0,0), (0.25,0), (0,0.25), (0.25,0.25), (-0.25,-0.25)] {
+                for (a, b): (Float, Float) in [(0,0), (0.25,0), (0,0.25), (0.25,0.25), (-0.25,-0.25), (0,0.35), (0.35,0), (0.1,0), (0,0.1), (0.35,-0.25), (-0.25,0.35)] {
                     p[u] = coarse.center[u] + a * coarse.size[u]
                     p[v] = coarse.center[v] + b * coarse.size[v]
-                    if abs(SDFEvaluator.eval(ops, p).x) < 1e-7 {
+                    if abs(SDFEvaluator.eval(ops, p).x) <= max(1e-7, coarse.size.max() * 2e-7) {
                         tightFaces += 1
                         break
                     }
@@ -424,6 +431,25 @@ public enum SDFCompiler {
             ops.append(GPUOp(opcode: .primTorus, p0: Vec4(R, r, 0, 0)))
         case let .capsule(a, b, r):
             ops.append(GPUOp(opcode: .primCapsule, p0: Vec4(a.x, a.y, a.z, r), p1: Vec4(b.x, b.y, b.z, 0)))
+        case let .loft(profiles, heights):
+            let low = heights[0], high = heights[heights.count-1]
+            ops.append(GPUOp(opcode: .profileBegin, i0: 2))
+            var slope: Float = 0
+            for j in 1..<profiles.count {
+                let a = profiles[j-1], b = profiles[j]
+                let z0 = heights[j-1], z1 = heights[j]
+                let interval = Vec4(z0,z1,j == 1 ? 1 : 0,j == profiles.count-1 ? 1 : 0)
+                for i in a.indices {
+                    let k = (i+1) % a.count
+                    let start = Vec4(a[i].x,a[i].y,a[k].x,a[k].y)
+                    let end = Vec4(b[i].x,b[i].y,b[k].x,b[k].y)
+                    ops.append(GPUOp(opcode: .profileEdge, i0: 2, p0:start, p1:end-start, p2:interval))
+                    slope = max(slope,simd_length(b[i]-a[i])/(z1-z0))
+                }
+            }
+            // Conservative step for sloped sidewalls, exact zero set.
+            let info = Vec4((high-low)/2, (high+low)/2, 1/sqrt(1+slope*slope), 0)
+            ops.append(GPUOp(opcode: .profileEnd, i0: 2, p0:info))
         case let .profile(points, hh, revolve):
             ops.append(GPUOp(opcode: .profileBegin, i0: revolve ? 1 : 0))
             for i in points.indices {
@@ -578,15 +604,22 @@ public enum SDFEvaluator {
                 minD2 = .infinity
                 inside = false
             case 8:
-                let a = Vec2(op.p0.x, op.p0.y), b = Vec2(op.p0.z, op.p0.w)
+                var edge = op.p0
+                if op.i0 == 2 {
+                    let interval = op.p2
+                    if (interval.z == 0 && p.z < interval.x) || (interval.w == 0 && p.z >= interval.y) { continue }
+                    edge += op.p1 * clamp((p.z-interval.x)/(interval.y-interval.x),0,1)
+                }
+                let a = Vec2(edge.x, edge.y), b = Vec2(edge.z, edge.w)
                 let e = b - a, q = uv - a
                 let delta = q - e * min(1, max(0, simd_dot(q,e) / simd_dot(e,e)))
                 minD2 = min(minD2, simd_dot(delta,delta))
                 if (a.y > uv.y) != (b.y > uv.y) && q.x < e.x * q.y / e.y { inside.toggle() }
             case 9:
                 let d = (inside ? -1 : 1) * sqrt(minD2)
-                let z = abs(p.z) - op.p0.x
-                let dist = op.i0 == 1 ? d : min(max(d,z),0) + hypot(max(d,0), max(z,0))
+                let z = abs(p.z-op.p0.y) - op.p0.x
+                let side = op.i0 == 2 ? d*op.p0.z : d
+                let dist = op.i0 == 1 ? d : min(max(side,z),0) + hypot(max(side,0), max(z,0))
                 dStack[dTop] = Vec2(dist,0); dTop += 1
             case 10: // Union
                 let b = dStack[dTop - 1]; let a = dStack[dTop - 2]; dTop -= 1
