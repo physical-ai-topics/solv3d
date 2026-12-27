@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -35,7 +34,7 @@ enum Exchange {
     }
 
     static func export(scene: EvaluatedScene, path: String, metal: MetalEngine?, resolution: Int) throws -> ExportStat {
-        let start = CFAbsoluteTimeGetCurrent()
+        let start = monotonicSeconds()
         let output = URL(fileURLWithPath: path)
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -53,7 +52,7 @@ enum Exchange {
         let proc = try python(native ? "tools/cad_solid.py" : "tools/inspect_mesh.py",
                               [input.path, "--export", staged.path])
         let log = tmp.appendingPathComponent("result.txt")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
         proc.standardOutput = handle
         proc.standardError = handle
@@ -67,7 +66,7 @@ enum Exchange {
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(contentsOf: staged, options: .mappedIfSafe).write(to: output, options: .atomic)
         return ExportStat(path: path, triangles: triangles, vertices: vertices,
-                          export_ms: DiagnosticsEngine.roundTo((CFAbsoluteTimeGetCurrent()-start)*1000,2))
+                          export_ms: DiagnosticsEngine.roundTo((monotonicSeconds()-start)*1000,2))
     }
 
     // Keep analytical primitives, booleans and transformations until Open CASCADE.

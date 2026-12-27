@@ -47,7 +47,7 @@ enum CPUGrid {
     }
 
     // concurrentPerform joins before the buffer is released. Each worker owns one Z slice.
-    static func evaluate(_ ops: [GPUOp], box: AABB, nx: Int, ny: Int, nz: Int) -> [Vec2] {
+    static func evaluate(_ ops: [GPUOp], evaluator: DistanceField? = nil, box: AABB, nx: Int, ny: Int, nz: Int) -> [Vec2] {
         let step = box.size / Vec3(Float(nx-1),Float(ny-1),Float(nz-1))
         return Array(unsafeUninitializedCapacity: nx*ny*nz) { buffer, count in
             nonisolated(unsafe) let start = buffer.baseAddress!
@@ -58,11 +58,15 @@ enum CPUGrid {
                     let row = start.advanced(by: (z*ny+y)*nx)
                     for x in 0..<nx {
                         let p = Vec3(box.min.x+Float(x)*step.x,py,pz)
-                        row.advanced(by: x).initialize(to: SDFEvaluator.eval(ops,p))
+                        row.advanced(by: x).initialize(to: evaluator.map { Vec2($0.distance(p),0) } ?? SDFEvaluator.eval(ops,p))
                     }
                 }
             }
             count = buffer.count
         }
     }
+}
+
+func monotonicSeconds() -> Double {
+    Double(DispatchTime.now().uptimeNanoseconds) * 1e-9
 }

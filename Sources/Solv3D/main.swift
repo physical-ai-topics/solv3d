@@ -1,5 +1,7 @@
 import Foundation
-import CoreFoundation
+#if os(Windows)
+import ucrt
+#endif
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -193,7 +195,7 @@ func runMain() throws {
         }
 
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file (or '-' for stdin)") }
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
         let (scene, solveReport) = try ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides, meshResolution: meshRes)
@@ -231,7 +233,7 @@ func runMain() throws {
                 continue
             }
             if ext == "xml" || ext == "urdf" {
-                let tSim0 = CFAbsoluteTimeGetCurrent()
+                let tSim0 = monotonicSeconds()
                 let url = URL(fileURLWithPath: expPath)
                 let stem = url.deletingPathExtension().lastPathComponent
                 if !scene.links.isEmpty {
@@ -248,7 +250,7 @@ func runMain() throws {
                 } else {
                     try SimExporter.exportURDF(scene: scene, diagnostics: diag, to: expPath, stlRelativePath: stlName, robotName: stem)
                 }
-                let ms = (CFAbsoluteTimeGetCurrent() - tSim0) * 1000.0
+                let ms = (monotonicSeconds() - tSim0) * 1000.0
                 exportStats.append(ExportStat(path: expPath, triangles: tris, vertices: verts, export_ms: DiagnosticsEngine.roundTo(ms, 2)))
             } else {
                 let (tris, verts, ms) = try MeshExporter.exportScene(scene: scene, to: expPath, metal: metal, resolution: meshRes)
@@ -316,7 +318,7 @@ func runMain() throws {
         guard paramSpecs.count <= 2 else { throw CLIError("variants supports one or two parameters") }
         guard !paramSpecs.isEmpty else { throw CLIError("specify at least one --param name=lo:hi") }
 
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
         let evaluator = SceneEvaluator()
@@ -363,7 +365,7 @@ func runMain() throws {
             PNGWriter.drawLabel(&canvas, width: totalW, height: totalH, text: "#\(idx+1) \(lbl)", x: ox + 8, y: oy + 8, scale: 2)
         }
         try PNGWriter.writeRGBA(canvas, width: totalW, height: totalH, to: outImg)
-        let ms = DiagnosticsEngine.roundTo((CFAbsoluteTimeGetCurrent() - t0) * 1000.0, 2)
+        let ms = DiagnosticsEngine.roundTo((monotonicSeconds() - t0) * 1000.0, 2)
         print("{\"ok\":true,\"variants\":\(combos.count),\"out\":\"\(outImg)\",\"total_ms\":\(ms),\"gpu\":\"\(metal.gpuName)\"}")
 
     case "orbit":
@@ -411,7 +413,7 @@ func runMain() throws {
             i += 1
         }
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
         let (scene, _) = try ParameterSolver.solveIfNeeded(program: prog)
@@ -475,7 +477,7 @@ func runMain() throws {
             gifProc.waitUntilExit()
         }
 
-        let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let totalMs = (monotonicSeconds() - t0) * 1000.0
         let achievedFps = DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
         print("{\"ok\":true,\"frames\":\(frames),\"size\":\"\(width)x\(height)\",\"gpu_render_ms\":\(DiagnosticsEngine.roundTo(gpuRenderMs, 2)),\"total_ms\":\(DiagnosticsEngine.roundTo(totalMs, 2)),\"gpu_fps\":\(achievedFps),\"mp4\":\"\(outMP4)\",\"gif\":\"\(outGIF ?? "")\",\"gpu\":\"\(metal.gpuName)\"}")
 
@@ -536,7 +538,7 @@ func runMain() throws {
             i += 1
         }
         guard let srcPath = filePath else { throw CLIError("missing input .s3d file") }
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let src = try loadSource(srcPath)
         let prog = try DSLParser.parse(src)
         let initial = try SceneEvaluator().evaluate(program: prog, paramOverrides: [paramName: paramLo])
@@ -590,9 +592,9 @@ func runMain() throws {
             guard scene.combinedNode != nil else { throw CLIError("frame \(f) has no visible parts") }
 
             if verify {
-                let tv0 = CFAbsoluteTimeGetCurrent()
+                let tv0 = monotonicSeconds()
                 let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: report, startTime: tv0, metal: metal)
-                verifyMs += (CFAbsoluteTimeGetCurrent() - tv0) * 1000.0
+                verifyMs += (monotonicSeconds() - tv0) * 1000.0
                 let overlaps = diag.relations.filter { $0.relation == "intersecting" }.map { [$0.a, $0.b] }
                 let passed = diag.ok && (!allPairs || overlaps.isEmpty)
                 if passed { passedFrames += 1 } else { failedFrames += 1 }
@@ -620,7 +622,7 @@ func runMain() throws {
             guard proc.terminationStatus == 0 else { throw CLIError("ffmpeg failed with status \(proc.terminationStatus)") }
         }
 
-        let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let totalMs = (monotonicSeconds() - t0) * 1000.0
         let achievedFps = gpuRenderMs == 0 ? 0.0 : DiagnosticsEngine.roundTo(Double(frames) / (gpuRenderMs / 1000.0), 1)
         let summary: [String: Any] = [
             "ok": failedFrames == 0, "param": paramName, "frames": frames, "size": "\(width)x\(height)",
@@ -707,14 +709,14 @@ func runMain() throws {
         _ = try metal.renderBeauty(scene: wScene, width: 256, height: 192, spp: 1)
 
         // Timed runs
-        let tEval0 = CFAbsoluteTimeGetCurrent()
+        let tEval0 = monotonicSeconds()
         let prog = try DSLParser.parse(src)
         let (scene, solveRep) = try ParameterSolver.solveIfNeeded(program: prog)
-        let evalMs = (CFAbsoluteTimeGetCurrent() - tEval0) * 1000.0
+        let evalMs = (monotonicSeconds() - tEval0) * 1000.0
 
-        let tDiag0 = CFAbsoluteTimeGetCurrent()
+        let tDiag0 = monotonicSeconds()
         let diag = DiagnosticsEngine.analyzeScene(scene, resolution: 26, solveReport: solveRep, startTime: tDiag0)
-        let diagMs = (CFAbsoluteTimeGetCurrent() - tDiag0) * 1000.0
+        let diagMs = (monotonicSeconds() - tDiag0) * 1000.0
 
         let (_, beautyMs) = try metal.renderBeauty(scene: scene, width: 1280, height: 720, spp: 4)
         let (_, _, _, sheetMs) = try metal.renderDiagnosticSheet(scene: scene, diagnostics: diag, panelW: 400, panelH: 300)

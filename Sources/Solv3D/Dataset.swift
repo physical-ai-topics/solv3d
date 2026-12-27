@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -61,7 +60,7 @@ public enum DatasetFactory {
         meshRes: Int,
         metal: MetalEngine
     ) throws -> DatasetManifest {
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let src = try String(contentsOfFile: templatePath, encoding: .utf8)
         let prog = try DSLParser.parse(src)
         let evaluator = SceneEvaluator()
@@ -93,7 +92,7 @@ public enum DatasetFactory {
                 }
             }
 
-            let evalStart = CFAbsoluteTimeGetCurrent()
+            let evalStart = monotonicSeconds()
             guard let (scene, report) = try? ParameterSolver.solveIfNeeded(program: prog, initialOverrides: overrides, meshResolution: meshRes),
                   !scene.visibleParts.isEmpty else {
                 rejectedCount += 1
@@ -194,7 +193,7 @@ public enum DatasetFactory {
         }
         try PNGWriter.writeRGBA(canvas, width: totalW, height: totalH, to: catalogPath)
 
-        let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let totalMs = (monotonicSeconds() - t0) * 1000.0
         let manifest = DatasetManifest(
             generator: "solv3d dataset v0.2",
             gpu: metal.gpuName,

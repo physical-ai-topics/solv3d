@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -21,7 +20,7 @@ struct RobotLink: Sendable {
 
     static func export(_ scene: EvaluatedScene, diagnostics: SceneDiagnosticsReport,
                        to url: URL, metal: MetalEngine?, resolution: Int) throws -> ExportStat {
-        let start = CFAbsoluteTimeGetCurrent()
+        let start = monotonicSeconds()
         let folder = url.deletingLastPathComponent()
         let stem = url.deletingPathExtension().lastPathComponent
         let mj = url.pathExtension.lowercased() == "xml"
@@ -108,6 +107,6 @@ struct RobotLink: Sendable {
             : "<robot name=\"\(escape(stem))\">\n" + links.compactMap { bodies[$0.id] }.joined() + "</robot>"
         try xml.write(to: url, atomically: true, encoding: .utf8)
         return ExportStat(path: url.path, triangles: triangles, vertices: vertices,
-                          export_ms: DiagnosticsEngine.roundTo((CFAbsoluteTimeGetCurrent()-start)*1000,2))
+                          export_ms: DiagnosticsEngine.roundTo((monotonicSeconds()-start)*1000,2))
     }
 }

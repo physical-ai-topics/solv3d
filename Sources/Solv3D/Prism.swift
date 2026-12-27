@@ -66,7 +66,15 @@ struct Prism {
             }
             return p
         case let .subtract(a,b,0), let .union(a,b,0), let .intersect(a,b,0):
-            guard var lhs = make(a, segments: segments), var rhs = make(b, segments: segments) else { return nil }
+            guard var lhs = make(a, segments: segments) else { return nil }
+            // Bound chord error relative to the extent of a plate for small bores.
+            var cutterSegments = segments
+            if case .subtract = node, let radius = b.boreRadius {
+                let span = a.conservativeAABB().size.max()
+                let proportion = min(1, sqrt(2*radius / max(span,1e-7)))
+                cutterSegments = max(24, 4 * Int(ceil(Float(segments)*proportion/4)))
+            }
+            guard var rhs = make(b, segments: cutterSegments) else { return nil }
             var rule = TESS_WINDING_POSITIVE
             switch node {
             case .subtract:
@@ -127,5 +135,90 @@ struct Prism {
                               positions: verts, normals: normals, indices: indices)
         m.flatShaded = true
         return m.closedEdges ? m : nil
+    }
+}
+
+extension Prism {
+    // Green's theorem over oriented contours. Holes subtract from area and
+    // second moments, but add to perimeter. Units are metres.
+    func properties(_ part: PartObj, density: Double, meshResolution: Int?) -> PartDiagnostics? {
+        typealias Point = SIMD2<Double>
+        let n = loops.reduce(0) { $0 + $1.count }
+        guard n > 2, n < 4096 else { return nil }
+        var edges: [(Point,Point)] = []
+        var points: [Point] = []
+        var area = 0.0, perimeter = 0.0, components = 0
+        var centroid = Point.zero, moment = Point.zero
+        var box = AABB.empty
+        for loop in loops {
+            var signed = 0.0
+            for i in loop.indices {
+                let a = Point(loop[i]), b = Point(loop[(i+1)%loop.count])
+                let cross = a.x*b.y - b.x*a.y
+                let delta = b-a
+                let length = sqrt((delta*delta).sum())
+                guard length > 1e-10 else { return nil }
+                perimeter += length
+                signed += cross / 2
+                centroid += (a+b) * (cross / 6)
+                let diagonal: Point = a*a + b*b
+                let quadratic: Point = diagonal + a*b
+                moment += quadratic * (cross / 12.0)
+                edges.append((a,delta))
+                points.append(a)
+                box.include(Vec3(loop[i].x,loop[i].y,low))
+            }
+            if signed > 0 { components += 1 }
+            area += signed
+        }
+        guard area > 1e-15, components > 0 else { return nil }
+        box.max.z = high
+        let height = Double(high - low)
+        let volume = area * height
+        let mass = volume * density
+        centroid /= area
+        let varXY = moment/area - centroid*centroid
+        let varZ = height*height/12
+        let inertia = [varXY.y+varZ,varXY.x+varZ,varXY.sum()].map { mass * max(0,$0) }
+        let margin = DiagnosticsEngine.supportPolygonMargin(points: points, query: centroid)
+        // Sample inward rays through the material from edge midpoints.
+        var wall = height
+        for i in stride(from: 0, to: edges.count, by: max(1,edges.count/128)) {
+            let (start, d) = edges[i]
+            let origin = start + d*0.5
+            let dir = Point(-d.y,d.x) / sqrt((d*d).sum())
+            for (p,e) in edges {
+                let det = dir.x*e.y-dir.y*e.x
+                if abs(det) < 1e-14 { continue }
+                let t = p-origin
+                let u = (t.x*dir.y-t.y*dir.x)/det
+                if u < 0 || u > 1 { continue }
+                let dist = (t.x*e.y-t.y*e.x)/det
+                if dist > 1e-8 { wall = min(wall,dist) }
+            }
+        }
+        var closed: Bool?
+        if let resolution = meshResolution {
+            closed = (try? MeshExporter.extractMesh(part: part, metal: nil, resolution: resolution)) != nil
+        }
+        return PartDiagnostics(name: part.name, watertight: closed, components: components,
+            volume_m3: volume, volume_ml: volume * 1e6, mass_kg: mass, inertia_diag: inertia,
+            surface_area_m2: 2*area + perimeter*height,
+            bbox_min: (0..<3).map { Double(box.min[$0]) }, bbox_max: (0..<3).map { Double(box.max[$0]) },
+            size_mm: (0..<3).map { Double(box.size[$0])*1000 },
+            center_of_mass: [centroid.x,centroid.y,Double(high+low)/2],
+            stands_upright: margin >= -0.0005, support_margin_mm: margin * 1000,
+            overhang_ratio: 0, min_wall_mm: wall*1000)
+    }
+}
+
+private extension SDFNode {
+    var boreRadius: Float? {
+        switch self {
+        case let .cylinder(r,_,0): return r
+        case let .transform(c,_,_,s): return c.boreRadius.map { $0*s }
+        case let .material(c,_), let .repeatLinear(c,_,_): return c.boreRadius
+        default: return nil
+        }
     }
 }

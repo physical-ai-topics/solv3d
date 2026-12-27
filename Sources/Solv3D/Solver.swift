@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 
 /// Automatic Constraint/Objective Parameter Optimizer (`solve(v1, v2, ...) { ... }`)
 /// Uses bounded Nelder-Mead simplex search over fast SDF diagnostics so the LLM specifies intent, not manual coordinates.
@@ -14,7 +13,7 @@ public enum ParameterSolver {
             return (scene, nil)
         }
 
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         var overrides = initialOverrides
         var totalIters = 0
         var allVars: [String] = []
@@ -134,7 +133,7 @@ public enum ParameterSolver {
         let finalLoss = goals.reduce(0) {
             $0 + clausePenalty($1, scene: scene, diagMap: diag, relations: [])
         }
-        let solveMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let solveMs = (monotonicSeconds() - t0) * 1000.0
         var solvedMap: [String: Double] = [:]
         for v in allVars {
             if let val = scene.params[v] { solvedMap[v] = val }

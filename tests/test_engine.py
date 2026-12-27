@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = os.environ.get("SOLV3D", str(ROOT / ".build/release/solv3d"))
+BIN = os.environ.get("SOLV3D", str(ROOT / ".build/release" / ("solv3d.exe" if os.name == "nt" else "solv3d")))
 
 
 def run(*args, src=None, status=0):

@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -66,7 +65,11 @@ public enum DiagnosticsEngine {
         if let pattern = part.disjointArray {
             return pattern.diagnostics(analyzePart(pattern.prototype, resolution: resolution, densityKgM3: densityKgM3, meshResolution: meshResolution, metal: metal))
         }
-        let ops = SDFCompiler.compile(part.node)
+        if let p = Prism.make(part.node, segments: 96),
+           let metrics = p.properties(part, density: densityKgM3, meshResolution: meshResolution) {
+            return metrics
+        }
+        let fieldEvaluator = DistanceField(part.node)
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.04, 1e-4)
         let box = bb.expanded(by: pad)
@@ -91,7 +94,7 @@ public enum DiagnosticsEngine {
         let field = CPUGrid.map(n*n*n) { idx in
             let cell = Vec3(Float(idx % n), Float(idx / n % n), Float(idx / (n*n)))
             let p = box.min + (cell + Vec3(repeating: 0.5)) * step
-            return SDFEvaluator.eval(ops, p).x
+            return fieldEvaluator.distance(p)
         }
         for iz in 0..<n {
             let z = box.min.z + (Float(iz) + 0.5) * step.z
@@ -142,7 +145,7 @@ public enum DiagnosticsEngine {
         let candidates = surfaceCandidates
         let surfacePoints = CPUGrid.map(candidates.count) { index in
             let (p,d) = candidates[index]
-            let g = SDFEvaluator.gradient(ops, p, eps: max(step.x * 0.25, 1e-4))
+            let g = fieldEvaluator.gradient(p, eps: max(step.x * 0.25, 1e-4))
             return (p - g * d, g)
         }
         for (sp, _) in surfacePoints {
@@ -230,11 +233,11 @@ public enum DiagnosticsEngine {
         for i in stride(from: 0, to: surfacePoints.count, by: probeStride) {
             let (sp, nrm) = surfacePoints[i]
             let start = sp - nrm * max(step.x * 0.35, 0.0008)
-            if SDFEvaluator.eval(ops, start).x > 0 { continue }
+            if fieldEvaluator.distance(start) > 0 { continue }
             var t: Float = max(step.x * 0.35, 0.0008)
             for _ in 0..<18 {
                 let q = sp - nrm * t
-                let d = SDFEvaluator.eval(ops, q).x
+                let d = fieldEvaluator.distance(q)
                 if d >= -1e-4 {
                     if t > 0.0004 { minWall = min(minWall, t) }
                     break
@@ -332,7 +335,7 @@ public enum DiagnosticsEngine {
         return PairRelation(a: a.name, b: b.name, relation: "separated", gap_mm: roundTo(Double(minGap * 1000), 5), overlap_ml: 0)
     }
 
-    public static func analyzeScene(_ scene: EvaluatedScene, resolution: Int = 26, solveReport: SolveReport? = nil, startTime: CFAbsoluteTime, meshResolution: Int = 72, metal: MetalEngine? = nil) -> SceneDiagnosticsReport {
+    public static func analyzeScene(_ scene: EvaluatedScene, resolution: Int = 26, solveReport: SolveReport? = nil, startTime: Double, meshResolution: Int = 72, metal: MetalEngine? = nil) -> SceneDiagnosticsReport {
         let checked = Set(scene.ensuresClauses.filter { $0.checksMesh }.flatMap { $0.partNames })
         let vis = scene.visibleParts
         let partDiags = vis.map { p -> PartDiagnostics in
@@ -371,7 +374,7 @@ public enum DiagnosticsEngine {
         // Evaluate Rattle-style ensures contracts
         let contracts = evaluateContracts(scene: scene, diagMap: diagMap, relations: relations)
         let allPassed = contracts.allSatisfy { $0.passed } && (solveReport?.converged ?? true)
-        let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        let elapsedMs = (monotonicSeconds() - startTime) * 1000.0
 
         return SceneDiagnosticsReport(
             ok: allPassed,
@@ -599,7 +602,7 @@ public enum DiagnosticsEngine {
         return components
     }
 
-    private static func supportPolygonMargin(points: [SIMD2<Double>], query: SIMD2<Double>) -> Double {
+    static func supportPolygonMargin(points: [SIMD2<Double>], query: SIMD2<Double>) -> Double {
         guard points.count >= 3 else { return -0.05 }
         let hull = convexHull2D(points)
         guard hull.count >= 3 else { return -0.05 }

@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -41,7 +40,7 @@ public enum MeshExporter {
         }
         if let section = Prism.make(part.node, segments: max(24, 4 * ((resolution + 3) / 4))),
            let mesh = section.mesh(part) { return mesh }
-        let ops = SDFCompiler.compile(part.node)
+        let fieldEvaluator = DistanceField(part.node)
         let bb = part.aabb
         let pad = max(simd_length(bb.size) * 0.06, 0.002)
         let box = bb.expanded(by: pad)
@@ -62,10 +61,10 @@ public enum MeshExporter {
         // Evaluate SDF grid on Metal GPU (typically 1-4ms!) with CPU fallback
         let field: [Vec2]
         if let metal {
-            let (gpuField, _) = try metal.evaluateGrid(ops: ops, box: box, nx: nx, ny: ny, nz: nz)
+            let (gpuField, _) = try metal.evaluateGrid(ops: fieldEvaluator.ops, box: box, nx: nx, ny: ny, nz: nz)
             field = gpuField
         } else {
-            field = CPUGrid.evaluate(ops, box: box, nx: nx, ny: ny, nz: nz)
+            field = CPUGrid.evaluate(fieldEvaluator.ops, evaluator: fieldEvaluator, box: box, nx: nx, ny: ny, nz: nz)
         }
 
         @inline(__always) func val(_ x: Int, _ y: Int, _ z: Int) -> Float {
@@ -134,10 +133,10 @@ public enum MeshExporter {
         let eps = max(voxelSize * 0.2, 1e-4)
         let projected = CPUGrid.map(seeds.count) { i in
             var p = seeds[i]
-            let d0 = SDFEvaluator.eval(ops, p).x
-            let n0 = SDFEvaluator.gradient(ops, p, eps: eps)
+            let d0 = fieldEvaluator.distance(p)
+            let n0 = fieldEvaluator.gradient(p, eps: eps)
             p -= n0 * clamp(d0, -voxelSize * 0.6, voxelSize * 0.6)
-            return (p, SDFEvaluator.gradient(ops, p, eps: eps))
+            return (p, fieldEvaluator.gradient(p, eps: eps))
         }
         positions = projected.map { $0.0 }
         let normals = projected.map { $0.1 }
@@ -222,7 +221,7 @@ public enum MeshExporter {
         metal: MetalEngine?,
         resolution: Int = 72
     ) throws -> (triangles: Int, vertices: Int, ms: Double) {
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
         let meshes = try scene.visibleParts.map { part in
             if ext == "glb", let pattern = part.disjointArray {
@@ -251,7 +250,7 @@ public enum MeshExporter {
 
         let tris = meshes.reduce(0) { $0 + $1.triangleCount }
         let verts = meshes.reduce(0) { $0 + $1.positions.count }
-        let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let ms = (monotonicSeconds() - t0) * 1000.0
         return (tris, verts, ms)
     }
 

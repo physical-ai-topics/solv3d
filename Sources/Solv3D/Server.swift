@@ -1,6 +1,5 @@
 #if os(macOS) && !PORTABLE
 import Foundation
-import CoreFoundation
 #if canImport(simd) && !PORTABLE
 import simd
 #endif
@@ -106,7 +105,7 @@ public final class LiveServer {
 
         if target.hasPrefix("/diag") {
             do {
-                let t0 = CFAbsoluteTimeGetCurrent()
+                let t0 = monotonicSeconds()
                 let src = try String(contentsOfFile: filePath, encoding: .utf8)
                 let prog = try DSLParser.parse(src)
                 let (scene, solveRep) = try ParameterSolver.solveIfNeeded(program: prog)

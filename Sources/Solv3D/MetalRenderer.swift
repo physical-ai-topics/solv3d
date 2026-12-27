@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 #if canImport(Metal) && !PORTABLE
 import Metal
 #if canImport(simd) && !PORTABLE
@@ -40,7 +39,7 @@ public final class MetalEngine {
     public let initMs: Double
 
     public init() throws {
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         guard let dev = MTLCreateSystemDefaultDevice() else {
             throw DSLError("Metal GPU device not available on this machine")
         }
@@ -58,7 +57,7 @@ public final class MetalEngine {
         }
         self.renderPipeline = try dev.makeComputePipelineState(function: renderFn)
         self.gridPipeline = try dev.makeComputePipelineState(function: gridFn)
-        self.initMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        self.initMs = (monotonicSeconds() - t0) * 1000.0
     }
 
     public func studioPresetIndex(_ name: String) -> Float {
@@ -89,7 +88,7 @@ public final class MetalEngine {
         customLight: LightConfig? = nil
     ) throws -> ([UInt8], Double) {
         try SDFCompiler.validateMetal(ops)
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let safeOps = ops.isEmpty ? [GPUOp(opcode: .primSphere, p0: Vec4(0.01, 0, 0, 0))] : ops
         let gpuMats = (materials.isEmpty ? [MaterialDef()] : materials).map { GPUMaterial(from: $0) }
 
@@ -142,7 +141,7 @@ public final class MetalEngine {
 
         let ptr = outBuf.contents().bindMemory(to: UInt8.self, capacity: width * height * 4)
         let pixels = Array(UnsafeBufferPointer(start: ptr, count: width * height * 4))
-        let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let ms = (monotonicSeconds() - t0) * 1000.0
         return (pixels, ms)
     }
 
@@ -157,7 +156,7 @@ public final class MetalEngine {
             fovDeg: Float = 36, orthoScale: Float = 0, mode: Int = 0, spp: Int = 1,
             studio: String = "warm", hasFloor: Bool = true, customLight: LightConfig? = nil
         ) throws -> ([UInt8], Double) {
-            let t = CFAbsoluteTimeGetCurrent()
+            let t = monotonicSeconds()
             let f = simd_normalize(target - eye)
             let right = simd_normalize(simd_cross(f, up))
             let top = simd_cross(right, f)
@@ -192,7 +191,7 @@ public final class MetalEngine {
                     for c in 0..<3 { rgba[4*(y*width+x)+c] = UInt8(255*sqrt(clamp(rgb[c],0,1))) }
                 }
             }
-            return (rgba,(CFAbsoluteTimeGetCurrent()-t)*1000)
+            return (rgba,(monotonicSeconds()-t)*1000)
         }
 }
 #endif
@@ -245,7 +244,7 @@ extension MetalEngine {
         guard let root = scene.combinedNode else {
             throw DSLError("Scene has no visible parts to diagnose")
         }
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let ops = SDFCompiler.compile(root)
         let bb = scene.sceneAABB
         let c = bb.center
@@ -321,7 +320,7 @@ extension MetalEngine {
         PNGWriter.drawRect(&canvas, width: totalW, height: totalH, x: panelW * 2 - 1, y: 0, w: 2, h: totalH, r: 60, g: 72, b: 92, a: 255)
         PNGWriter.drawRect(&canvas, width: totalW, height: totalH, x: 0, y: panelH - 1, w: totalW, h: 2, r: 60, g: 72, b: 92, a: 255)
 
-        let totalMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let totalMs = (monotonicSeconds() - t0) * 1000.0
         return (canvas, totalW, totalH, totalMs)
     }
 
@@ -329,7 +328,7 @@ extension MetalEngine {
     /// GPU-accelerated 3D SDF grid evaluation for Marching Cubes mesh generation (millions of points in ~2ms!)
     public func evaluateGrid(ops: [GPUOp], box: AABB, nx: Int, ny: Int, nz: Int) throws -> ([Vec2], Double) {
         try SDFCompiler.validateMetal(ops)
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = monotonicSeconds()
         let count = nx * ny * nz
         guard let opBuf = device.makeBuffer(bytes: ops, length: MemoryLayout<GPUOp>.stride * ops.count, options: .storageModeShared),
               let outBuf = device.makeBuffer(length: MemoryLayout<Vec2>.stride * count, options: .storageModeShared) else {
@@ -368,14 +367,14 @@ extension MetalEngine {
 
         let ptr = outBuf.contents().bindMemory(to: Vec2.self, capacity: count)
         let arr = Array(UnsafeBufferPointer(start: ptr, count: count))
-        let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let ms = (monotonicSeconds() - t0) * 1000.0
         return (arr, ms)
     }
     #else
     public func evaluateGrid(ops: [GPUOp], box: AABB, nx: Int, ny: Int, nz: Int) throws -> ([Vec2], Double) {
-        let start = CFAbsoluteTimeGetCurrent()
+        let start = monotonicSeconds()
         let grid = CPUGrid.evaluate(ops, box: box, nx: nx, ny: ny, nz: nz)
-        return (grid, (CFAbsoluteTimeGetCurrent()-start)*1000)
+        return (grid, (monotonicSeconds()-start)*1000)
     }
     #endif
 }
