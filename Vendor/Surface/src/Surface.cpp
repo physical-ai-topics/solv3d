@@ -3,6 +3,11 @@
 #include <cmath>
 #include <memory>
 #define STB_IMAGE_IMPLEMENTATION
+// The Windows Swift toolchain may see MSVC's SIMD declarations without
+// Clang's intrinsic definitions. Use stb's scalar JPEG decoder there.
+#ifdef _WIN32
+#define STBI_NO_SIMD
+#endif
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
