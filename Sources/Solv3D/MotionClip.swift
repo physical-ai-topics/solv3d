@@ -58,6 +58,8 @@ struct MotionClip {
     private var camera: [Pose] = []
     private var jointTracks = [[[Pose]]]()
     let motions: [String]
+    private let fbx: Bool
+    private var takes = [[AutoRig]]()
 
     mutating func sample(_ frame: EvaluatedScene) throws {
         let parts = frame.visibleParts
@@ -77,13 +79,25 @@ struct MotionClip {
         guard scene?.renderSettings.rig?.bones == rig?.bones, scene?.renderSettings.rig?.parts == rig?.parts else {
             throw DSLError("keep the same rig parts and neutral geometry across poses")
         }
+        if fbx && (rig?.parts.count != parts.count || frame.camera != scene?.camera) {
+            throw DSLError("animated FBX requires all parts bound to one rig and a fixed camera")
+        }
         if let rig {
             let names = motions.isEmpty ? [rig.motion] : motions
             if first {
-                jointTracks = Array(repeating: Array(repeating: [], count: rig.bones.count), count: names.count)
+                if fbx {
+                    takes = Array(repeating: [], count: names.count)
+                } else {
+                    jointTracks = Array(
+                        repeating: Array(repeating: [], count: rig.bones.count), count: names.count)
+                }
             }
             for (j, name) in names.enumerated() {
                 let pose = try rig.performing(name)
+                if fbx {
+                    takes[j].append(pose)
+                    continue
+                }
                 for (i, m) in pose.locals().enumerated() {
                     jointTracks[j][i].append(try Pose.object(m, scale: 1))
                 }
@@ -123,7 +137,8 @@ struct MotionClip {
         if let pose = try Pose.camera(frame) { camera.append(pose) }
     }
 
-    init(name: String, fps: Int, motions: [String] = []) {
+    init(name: String, fps: Int, motions: [String] = [], fbx: Bool = false) {
+        self.fbx = fbx
         self.motions = motions
         self.name = name
         self.fps = fps
@@ -137,9 +152,12 @@ struct MotionClip {
             return try mesh.mapped(scene.materials[Int(part.materialIndex)].surface)
         }
         let url = URL(fileURLWithPath: path)
-        let data = try MeshExporter.encodeGLB(
-            meshes: meshes, materials: scene.materials,
-            jsonOnly: url.pathExtension.lowercased() == "gltf", stage: scene, motion: self)
+        let data =
+            try fbx
+            ? BinaryFBX.encode(meshes, scene, takes: takes, fps: fps)
+            : MeshExporter.encodeGLB(
+                meshes: meshes, materials: scene.materials,
+                jsonOnly: url.pathExtension.lowercased() == "gltf", stage: scene, motion: self)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)

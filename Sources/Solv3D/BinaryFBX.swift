@@ -8,7 +8,8 @@ extension Data {
 
 enum BinaryFBX {
     private enum Value {
-        case i(Int), l(Int), s(String), d(Double), ints([Int32]), doubles([Double])
+        case i(Int), l(Int), s(String), d(Double), ints([Int32]), doubles([Double]), floats([Float]), times(
+            [Int64])
 
         func append(to out: inout Data) {
             switch self {
@@ -30,6 +31,18 @@ enum BinaryFBX {
                 out.put(UInt32(a.count))
                 out.put(UInt32(0))
                 out.put(UInt32(a.count * 4))
+                a.withUnsafeBytes { out.append(contentsOf: $0) }
+            case .floats(let a):
+                out.append(102)
+                out.put(UInt32(a.count))
+                out.put(UInt32(0))
+                out.put(UInt32(a.count * 4))
+                a.withUnsafeBytes { out.append(contentsOf: $0) }
+            case .times(let a):
+                out.append(108)
+                out.put(UInt32(a.count))
+                out.put(UInt32(0))
+                out.put(UInt32(a.count * 8))
                 a.withUnsafeBytes { out.append(contentsOf: $0) }
             case .doubles(let a):
                 out.append(100)
@@ -72,7 +85,9 @@ enum BinaryFBX {
         }
     }
 
-    static func encode(_ meshes: [ExtractedMesh], _ scene: EvaluatedScene) throws -> Data {
+    static func encode(_ meshes: [ExtractedMesh], _ scene: EvaluatedScene, takes: [[AutoRig]] = [], fps: Int = 24)
+        throws -> Data
+    {
         guard meshes.reduce(0, { $0 + $1.triangleCount }) <= 2_000_000 else {
             throw DSLError("FBX exceeds 2M triangles")
         }
@@ -102,7 +117,13 @@ enum BinaryFBX {
             "GlobalSettings", [],
             [
                 Node("Version", [.i(1000)]),
-                Node("Properties70", [], axes + [property("UnitScaleFactor", "double", [.d(100)])]),
+                Node(
+                    "Properties70", [],
+                    axes + [
+                        property("UnitScaleFactor", "double", [.d(100)]),
+                        property("TimeMode", "enum", [.i(14)]),
+                        property("CustomFrameRate", "double", [.d(Double(fps))]),
+                    ]),
             ]
         ).write(&out)
         var objects = [Node]()
@@ -112,8 +133,9 @@ enum BinaryFBX {
             _ key: String, _ name: String, _ type: String, _ children: [Node], _ parent: Int
         ) -> Int {
             let id = objects.count + 1
-            objects.append(Node(key, [.l(id), .s(name + "\0\u{1}" + key), .s(type)], children))
-            connect(id, parent)
+            let objectClass = key.replacingOccurrences(of: "Animation", with: "Anim")
+            objects.append(Node(key, [.l(id), .s(name + "\0\u{1}" + objectClass), .s(type)], children))
+            if parent >= 0 { connect(id, parent) }
             return id
         }
         var bones = [String: Int]()
@@ -131,7 +153,16 @@ enum BinaryFBX {
             let delta = t - (origins[link.parent ?? ""] ?? .zero)
             let prop = property("Lcl Translation", "Lcl Translation", xyz(delta))
             let id = add(
-                "Model", link.id, "LimbNode", [Node("Version", [.i(232)]), Node("Properties70", [], [prop])],
+                "Model", link.id, "LimbNode",
+                [
+                    Node("Version", [.i(232)]),
+                    Node(
+                        "Properties70", [],
+                        [
+                            prop, property("RotationOrder", "enum", [.i(2)]),
+                            property("RotationActive", "bool", [.i(1)]),
+                        ]),
+                ],
                 bones[link.parent ?? ""] ?? 0)
             add("NodeAttribute", link.id, "LimbNode", [Node("TypeFlags", [.s("Skeleton")])], id)
             bones[link.id] = id
@@ -211,6 +242,52 @@ enum BinaryFBX {
                     connect(bone, cluster)
                 }
             }
+        }
+        // FBX time units are 1 / 46,186,158,000 s. The template composes
+        // Rx * Rz * Ry, corresponding to the FBX YZX Euler order.
+        for poses in takes {
+            guard let first = poses.first, poses.count >= 2 else { throw DSLError("empty FBX take") }
+            let times = poses.indices.map { Int64($0) * 46_186_158_000 / Int64(fps) }
+            let end = Int(times.last!)
+            let interval = ["LocalStart", "LocalStop", "ReferenceStart", "ReferenceStop"].map {
+                property($0, "KTime", [.l($0.hasSuffix("Stop") ? end : 0)])
+            }
+            let stack = add("AnimationStack", first.motion, "", [Node("Properties70", [], interval)], 0)
+            let layer = add("AnimationLayer", first.motion, "", [Node("Properties70")], stack)
+            var animated = false
+            func target(_ id: Int, _ to: Int, _ property: String) {
+                edges.append(Node("C", [.s("OP"), .l(id), .l(to), .s(property)]))
+            }
+            for (index, bone) in first.bones.enumerated() {
+                guard let id = bones[bone.name] else { throw DSLError("missing FBX bone") }
+                for rotation in [true, false] {
+                    let keys = poses.map { rotation ? $0.angles[index] : $0.offsets[index] }
+                    let rest: Vec3 =
+                        rotation ? .zero : bone.head - (bone.parent.map { first.bones[$0].head } ?? .zero)
+                    guard keys.contains(where: { $0 != rest }) else { continue }
+                    if keys.contains(where: { $0 != keys[0] }) { animated = true }
+                    let props = ["d|X", "d|Y", "d|Z"]
+                    let axes = props.indices.map { property(props[$0], "Number", [.d(Double(keys[0][$0]))]) }
+                    let node = add(
+                        "AnimationCurveNode", rotation ? "R" : "T", "", [Node("Properties70", [], axes)], layer)
+                    target(node, id, rotation ? "Lcl Rotation" : "Lcl Translation")
+                    for k in 0..<3 {
+                        let curve = add(
+                            "AnimationCurve", "", "",
+                            [
+                                Node("Default", [.d(Double(keys[0][k]))]),
+                                Node("KeyVer", [.i(4008)]),
+                                Node("KeyTime", [.times(times)]),
+                                Node("KeyValueFloat", [.floats(keys.map { $0[k] })]),
+                                Node("KeyAttrFlags", [.ints([4])]),
+                                Node("KeyAttrDataFloat", [.floats([0, 0, 0, 0])]),
+                                Node("KeyAttrRefCount", [.ints([Int32(keys.count)])]),
+                            ], -1)
+                        target(curve, node, props[k])
+                    }
+                }
+            }
+            guard animated else { throw DSLError("no joint motion to export") }
         }
         Node("Definitions", [], [Node("Version", [.i(100)]), Node("Count", [.i(objects.count)])]).write(&out)
         Node("Objects", [], objects).write(&out)

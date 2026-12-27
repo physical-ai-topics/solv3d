@@ -106,6 +106,13 @@ class Studio(unittest.TestCase):
         doc, _ = glb(path)
         self.assertEqual([clip["name"] for clip in doc["animations"]], names)
         self.assertEqual(len(doc["skins"]), 1)
+        fbx = self.folder / "moves.fbx"
+        run(*args[:-1], fbx, "--motions", ",".join(names), "examples/walker.s3d")
+        blob = fbx.read_bytes()
+        self.assertTrue(b"KeyValueFloat" in blob)
+        self.assertEqual(blob.count(b"\0\1AnimStack"), len(names))
+        for name in names:
+            self.assertTrue(name.encode() + b"\0\1AnimStack" in blob, name)
         run(*args, "examples/fin.s3d")
         doc, _ = glb(path)
         self.assertEqual([doc["nodes"][i]["name"] for i in doc["skins"][0]["joints"]], ["base", "mid", "tip"])

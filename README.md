@@ -64,7 +64,7 @@ Start with the [walker](examples/walker.s3d), [fox](examples/field_fox.s3d), [bi
 .build/release/solv3d eval --native-exchange --export out/walker.fbx examples/walker.s3d
 ```
 
-The templates fit bones to neutral bounds and blend up to four joint weights per vertex. Use `rig("custom")`, `bone()` and `pose()` for other shapes. Geometry checks use the neutral pose. Skinned animation cannot pass through the rigid motion verifier. [Validation and limits](docs/validation.md#characters-and-weather).
+Change `moves.glb` to `moves.fbx` for a binary FBX with five skeleton animation stacks. The templates fit bones to neutral bounds and blend up to four joint weights per vertex. Use `rig("custom")`, `bone()` and `pose()` for other shapes. Geometry checks use the neutral pose. Skinned animation cannot pass through the rigid motion verifier. [Validation and limits](docs/validation.md#characters-and-weather).
 
 Use `sky()` or a 2:1 Radiance panorama with `hdri("day.hdr")`. The native tracer supports wind, fur, grass, rain, snow and fog. GIF, Y4M and numbered PNG frames need no encoder. MP4 uses FFmpeg.
 

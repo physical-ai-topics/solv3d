@@ -70,4 +70,34 @@ for name, bones in [("walker", 15), ("wing", 15), ("field_fox", 17)]:
     check(name, bones, ".glb")
 check("walker", 15, ".fbx")
 check("arm", 9, ".fbx")
+
+
+def trajectory(name):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    if name.endswith(".fbx"):
+        bpy.ops.import_scene.fbx(filepath=str(folder / name), use_anim=True, anim_offset=0)
+        actions = {a.name.split("|")[-1]: a for a in bpy.data.actions}
+        assert set(actions) == {"walk", "run", "idle", "wave", "jump"}, actions
+    else:
+        bpy.ops.import_scene.gltf(filepath=str(folder / name))
+    (rig,) = [obj for obj in scene.objects if obj.type == "ARMATURE"]
+    if name.endswith(".fbx"):
+        rig.animation_data.action = actions["walk"]
+    result = []
+    for frame in range(25):
+        scene.frame_set(frame)
+        result.extend(
+            rig.matrix_world @ bone.head for bone in sorted(rig.pose.bones, key=lambda bone: bone.name)
+        )
+    return result
+
+
+a = trajectory("walker.glb")
+b = trajectory("motions.fbx")
+assert len(a) == len(b) == 375
+error = max((x - y).length for x, y in zip(a, b))
+print("Maximum GLB/FBX joint difference (m)", error)
+assert error < 1e-5
 print("Skinning checks passed")

@@ -16,7 +16,8 @@ struct AutoRig: Sendable {
         var joints = SIMD4<UInt16>.zero
         var weights = Vec4.zero
     }
-    let kind, motion: String
+    let kind: String
+    private(set) var motion: String
     let parts: Set<String>
     let bounds: AABB
     let phase, travel: Float
@@ -188,6 +189,7 @@ struct AutoRig: Sendable {
         let previous = try template(motion)
         let next = try template(name)
         var result = self
+        result.motion = name
         for i in next.bones.indices {
             result.offsets[i] = next.offsets[i]
             result.angles[i] = next.angles[i] + (angles[i] - previous.angles[i])

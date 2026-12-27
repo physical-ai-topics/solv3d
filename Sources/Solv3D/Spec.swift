@@ -104,7 +104,8 @@ public enum SpecText {
       Motions: rest, idle, walk, run, jump, human wave or bird flap. Phase is cycles, travel is metres.
       Add `pose("head",rotation=(0,0,20))` for local XYZ degrees. One rig per scene, incompatible with link.
       Render or export animated GLB/glTF. Checks only see neutral geometry. Omit --verify for skins.
-      Use `--motions walk,run,idle` to bundle named actions into one GLB sharing a skin.
+      Use `--motions walk,run,idle` to bundle named actions into one GLB or FBX sharing a skin.
+      For animated FBX, bind all parts to a single rig and keep camera fixed. Only bones are animated.
       For custom rigs declare `rig("custom")`, then `bone("root",head=(0,0,0),tip=(0,0,1))`.
       Children specify parent="root". Use pose() for each local rotation. Append bones to templates too.
     - `| fur(length=15mm,width=0.6mm,density=20000,curl=0.35,seed=2)` or `| grass(length=40mm)`.

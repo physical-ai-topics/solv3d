@@ -21,7 +21,7 @@ public struct PartObj: Sendable {
     public let warnings: [String]
 }
 
-public struct CameraConfig: Sendable {
+public struct CameraConfig: Equatable, Sendable {
     public var eye: Vec3?
     public var look: Vec3?
     public var fov: Float = 36.0
@@ -320,7 +320,7 @@ public final class SceneEvaluator {
             let phase=Float(try expectNumber(a.named("phase") ?? .number(0),loc:loc))
             let travel=Float(try expectNumber(a.named("travel") ?? .number(0),loc:loc))
             renderSettings.rig=try AutoRig(kind:kind,parts:Set(selected.map(\.name)),bounds:box,motion:motion,phase:phase,travel:travel)
-            warnings.append("rig poses affect trace and skinned GLB/glTF. Geometry checks use the neutral shape.")
+            warnings.append("rig poses affect trace, skinned GLB/glTF and animated FBX. Geometry checks use the neutral shape.")
         case "bone":
             let a = try evalArgs(args)
             guard var rig = renderSettings.rig, case let .string(id)? = a.pos(0) else {

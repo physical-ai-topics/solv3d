@@ -69,11 +69,12 @@ CLIP_FIELDS = {
 TOOLS = [
     {
         "name": "export_clip",
-        "description": "Write an animated GLB/glTF, including rig() skins. No pose verification is performed.",
+        "description": "Write an animated GLB/glTF or rigged FBX, including rig() skins. No pose verification is performed.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 **CLIP_FIELDS,
+                "clip": {"type": "string", "description": "GLB, glTF or skinned FBX output path"},
                 "motions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 7,
                             "description": "Template motion names to include in the same clip file"},
             },
@@ -214,8 +215,9 @@ def handle_call(name, arguments):
             clip = arguments.get("clip")
             if clip is not None:
                 fps = arguments.get("fps", 24)
-                if type(fps) is not int or not (6 <= fps <= 60) or not clip.lower().endswith((".glb", ".gltf")):
-                    raise ValueError("Expected a GLB/glTF path and 6..60 fps")
+                formats = (".glb", ".gltf") if verify else (".glb", ".gltf", ".fbx")
+                if type(fps) is not int or not (6 <= fps <= 60) or not clip.lower().endswith(formats):
+                    raise ValueError(f"Expected a path ending in {formats} and 6..60 fps")
                 if verify:
                     cli.append("--verify")
                 cli += ["--out", os.path.abspath(clip), "--fps", str(fps)]

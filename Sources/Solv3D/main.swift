@@ -80,7 +80,7 @@ func printUsage() {
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
       solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
-      solv3d animate --param phase=0:1 [--out movie.mp4|movie.gif|movie.y4m|frame.png|motion.glb] [--frames 48] [--motions walk,run] [--blur 0.5 --steps 4] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
+      solv3d animate --param phase=0:1 [--out movie.mp4|movie.gif|movie.y4m|frame.png|motion.glb|motion.fbx] [--frames 48] [--motions walk,run] [--blur 0.5 --steps 4] [--verify] [--all-pairs] [--check-only] [--report checks.json] <file.s3d>
       solv3d dataset --count 16 --out-dir dir [--res 56] [--seed 42] <template.s3d>        Physical AI synthetic asset factory (GLB+STL+MJCF+URDF+Catalog)
       solv3d orbit --out movie.mp4 [--gif loop.gif] [--frames 60] [--fps 24] [--size 800x600] [--spp 2] <file.s3d>
       solv3d serve [--port 3333] <file.s3d>                Start interactive live GPU studio
@@ -634,11 +634,12 @@ func runMain() throws {
         if initial.solveBlocks.contains(where: { $0.vars.contains(paramName) }) {
             throw CLIError("cannot animate a parameter controlled by solve()")
         }
-        let writeClip = !checkOnly && ["glb","gltf"].contains(URL(fileURLWithPath:output).pathExtension.lowercased())
+        let ext = URL(fileURLWithPath:output).pathExtension.lowercased()
+        let writeClip = !checkOnly && ["glb","gltf","fbx"].contains(ext)
         let writeMovie = !checkOnly && !writeClip
         guard blur == 0 || writeMovie else { throw CLIError("--blur requires video output") }
-        guard motions.isEmpty || writeClip else { throw CLIError("--motions requires GLB or glTF output") }
-        var clip = MotionClip(name: paramName, fps: fps, motions: motions)
+        guard motions.isEmpty || writeClip else { throw CLIError("--motions requires GLB, glTF or FBX output") }
+        var clip = MotionClip(name: paramName, fps: fps, motions: motions, fbx: ext == "fbx")
         let metal = checkOnly ? nil : try MetalEngine()
         let writer = writeMovie ? try FrameWriter(output,width:width,height:height,fps:fps) : nil
         let proc = Process()
