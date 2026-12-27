@@ -1,3 +1,5 @@
+> Archived draft. The launch reel shows a separate gripper rig. The older speed claims mix rendering and export workloads. See [the measured arm test and current benchmark](../validation.md) before quoting results.
+
 # solv3d — X Launch Copy (Plain-Text Ready, Zero Markdown Symbols)
 
 - **Quote-RT target:** `https://x.com/bndrw88/status/2134160684900602063`

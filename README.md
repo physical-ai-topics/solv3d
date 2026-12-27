@@ -4,20 +4,23 @@
 
 *Created by **Issei Kuwatani** (**inovie.inc**) · [PHYSICAL AI TOPICS (`physical-ai.media`)](https://physical-ai.media/)*
 
-> One **941 KB** native Apple Silicon binary. **Zero external dependencies.** No Docker. No QEMU. No Blender startup overhead.
->
-> **Global Launch Reel (Typewriter Build + 1.0x 4-Way Split-Screen Race + ATC Cam + MuJoCo Articulated Pick & Place)**: [`docs/media/solv3d_global_launch.mp4`](docs/media/solv3d_global_launch.mp4)
->
-> **6-DOF Robot Arm Coaxial Internal Assembly + Live Kinematics (30fps Metal GPU)**: [`docs/media/robot_arm_assembly.mp4`](docs/media/robot_arm_assembly.mp4) ([`examples/robot_arm_6dof.s3d`](examples/robot_arm_6dof.s3d)) · **ATC Barrel-Cam Tool Changer (`solv3d animate --verify` · 48/48 frames collision-free)**: [`docs/media/atc_changer_motion.mp4`](docs/media/atc_changer_motion.mp4) · **Articulated MuJoCo 4.2 Gripper Pick & Place (`6.33 N` grip · `0.02°` tilt)**: [`docs/media/mujoco_gripper_grasp.mp4`](docs/media/mujoco_gripper_grasp.mp4)
+## Can this arm pick up a 500 g bottle?
 
-![solv3d Benchmarks on Apple M4](docs/images/benchmark_chart.png)
+Give an agent a six-axis arm and a load. It can vary pad geometry, simulate the grasp, read the failure and adjust finger closure. The selected design includes MJCF, URDF, local STL meshes, a motion command sequence and a JSON trial log.
 
-### Same-Machine Head-to-Head on Apple M4 (`solv3d` vs Blender 5.3.1 EEVEE / Cycles / Metal GPU & 1,024-Part Scaling)
+```sh
+swift build -c release
+python3 -m venv .venv
+.venv/bin/python -m pip install numpy mujoco==4.2.0 trimesh
+.build/release/solv3d grasp --mass-g 500 --out-dir out/grasp
+.venv/bin/python tools/sim/replay_grasp.py out/grasp
+```
 
-![Fair Benchmark & O(1) Scaling Chart](docs/images/fair_benchmark_and_scaling.png)
-![Same-Machine Head-to-Head Benchmark](docs/images/head_to_head_chart.png)
+The first two attempts slipped. The third lifted a simplified rigid bottle 83.58 mm and placed it 1.17 mm from its target in MuJoCo. The original pad also passed after adjusting closure. The example models hand contacts with gravity compensation and excludes arm self-collisions.
 
-> Run `python3 bench/run_fair_and_scaling.py` or `python3 bench/head_to_head.py` to reproduce on your own Mac.
+[Watch the MuJoCo replay](docs/media/bottle_pick_replay.mp4) · [Reproduction, limitations and benchmarks](docs/validation.md) · [Robot model](examples/robot_arm_6dof.s3d) · [Search code](tools/sim/design_grasp.py)
+
+The [original launch reel](docs/media/solv3d_global_launch.mp4) combines a staged code animation, example renders and a separate gantry simulation. Use the replay command above for this arm's measured behavior. Add `--video out/grasp/replay.mp4` with FFmpeg installed.
 
 | Turbofan Jet Engine Cutaway | Autonomous Robot Gigafactory | Robot 2-Finger Gripper |
 |---|---|---|
@@ -29,49 +32,54 @@
 
 ---
 
-## Why `solv3d`? (Beyond Bob & Traditional CLI CAD)
+## Agent workflow
 
-Most AI 3D modeling engines optimize **single-run CPU execution time** (e.g., 600ms → 3ms). Yet in real agent loops, **99% of wall-clock time** is burned on:
-1. **LLM round-trips fixing coordinate math mistakes** ("handle floating 0.5mm off cup"),
-2. **Guessing parameters by trial and error** ("make volume 175ml and don't tip over"),
-3. **Waiting seconds to minutes for CPU renders** that only show one angle and hide internal defects.
+- Sketch simple polygons with `extrude` and `revolve`, or follow a polyline with `tube`. See [profile_fitting.s3d](examples/profile_fitting.s3d).
+- Declare targets with `solve` and required checks with `ensures`. A failed goal or contract returns JSON and exit status 2 before evaluation exports. Invalid inputs return status 1. Equality is approximate. Volume is material volume.
+- Add `link` directives for articulated MJCF and URDF. Use `animate --check-only --all-pairs` to evaluate sampled poses without encoding video. Interference between samples can escape detection.
+- Audit a mesh or a CAD solid with `inspect`. For open triangle surfaces the report includes sample edge coordinates in millimetres. These checks cannot certify printability.
+- On three [mechanical examples](bench/bob/), this build took 10–33% less median time than Bob v1.3.1 on an M4 from process start through GLB export. The meshes differ. See [timings, geometry checks and limitations](docs/validation.md#cli-export-benchmark).
 
-`solv3d` attacks all three bottlenecks directly:
+### Mechanical modeling and exchange
 
-| Dimension | Blender (`bpy`) | Bob (Rattle) | **`solv3d`** |
-|---|---|---|---|
-| **Binary / Runtime** | 616 MB + Python | 1.08 MB (Linux x86-64; Mac needs Docker + QEMU) | **941 KB native Apple Silicon ARM64 + Metal** |
-| **Placement Paradigm** | Manual coordinates | Manual coordinates + near-miss warning loop | **Constraint-First** (`rest_on`, `center_on`, `attach`, `align`) |
-| **Parameter Tuning** | Manual / LLM guessing | Manual / LLM guessing | **Built-in `solve(...)` optimizer** |
-| **Correctness Gate** | Manual scripts | Advisory geometric lint | **Rattle-style `ensures { ... }` contracts** (watertight, stability, clearance, wall thickness, overhang) |
-| **Rendering Engine** | CPU Cycles / Eevee | CPU path tracer (seconds–minutes) | **Apple Silicon Metal GPU SDF** (190–500ms 1280×720 PBR; 0ms shader recompile) |
-| **Visual Inspection** | Single view | Single view | **26–88ms 6-View Diagnostic Contact Sheet** (Beauty, Front, Right, Top+COM, Cross-Section, 45° Overhang Heatmap) |
-| **Design Exploration** | 1 script at a time | 1 script at a time | **Parallel `variants` grid** (4 designs in ~135ms) + **360° GPU `orbit` MP4/GIF** |
-| **Mesh Export** | Mesh CSG | Mesh CSG | **GPU 3D grid + Surface Nets** → 100% watertight GLB 2.0 (PBR), STL, OBJ |
+Try a [spur gear](examples/drive_gear.s3d), a [loft with a swept rib](examples/loft_adapter.s3d) or a [Bézier cable](examples/cable_route.s3d). The Swift CLI includes native GLB, OBJ, STL, URDF and MJCF export. STEP, IGES, BREP and additional mesh formats use an optional Python environment.
 
----
+```sh
+swift build -c release
+python3.12 -m venv .cad-venv
+.cad-venv/bin/python -m pip install -r tools/requirements-cad.txt
+.build/release/solv3d eval --json --export out/drive.step --export out/drive.3mf examples/drive_gear.s3d
+.build/release/solv3d inspect out/drive.step --export out/drive.glb
+```
+
+CAD output uses Open CASCADE and checks solid count, dimensions and volume after reading the file back. Smooth blends and deformations require mesh export. [Supported operations and formats](docs/validation.md#solid-and-mesh-exchange).
+
+With Blender installed, `--export out/arm.blend` and `--export out/arm.fbx` turn the robot's links into a rigid armature. Use `render --engine cycles --out out/arm.png --spp 32` for optional CPU path tracing. [Blender setup and joint verification](docs/validation.md#blender).
+
+### Platforms
+
+The Swift CLI uses Metal on supported Macs and a CPU renderer for basic previews on Windows and Linux. [Native verification](.github/workflows/verify-platforms.yml) builds the release CLI on Windows Server 2025 and Ubuntu 24.04, checks the MCP server, renders a PNG and verifies solid and mesh exchange. The live studio requires macOS. [Setup and test scope](docs/validation.md#platforms).
 
 ## Physical AI Synthetic Asset Factory (`solv3d dataset` + MuJoCo / URDF)
 
-Generate physics-verified robotic grasping datasets (**GLB + Watertight STL + MuJoCo MJCF `.xml` + ROS2/Isaac Lab `.urdf` + voxel-integrated mass, CoM & inertia tensor + catalog PNG**) in **under 1 second**, with `ensures {}` contracts automatically rejecting unstable or thin-walled candidates before simulation:
+Generate rigid assets with GLB, STL, MJCF, URDF, sampled mass properties, a catalog image and a rejection log. Simulation is a separate check.
 
 ```sh
 .build/release/solv3d dataset --count 16 --seed 42 --out-dir out/dataset_mugs examples/grasp_mug_factory.s3d
 .build/release/solv3d dataset --count 16 --seed 101 --out-dir out/dataset_bottles examples/grasp_bottle_factory.s3d
 ```
 
-- **16 Grasp Mugs**: generated in **861 ms** (53.8 ms/asset; 8 defective candidates auto-rejected by `ensures`) → **16/16 (100%) upright drop-test pass in MuJoCo 4.2.0** (max tilt `0.064°`)
-- **16 Grasp Bottles**: generated in **423 ms** (26.5 ms/asset; **37 assets/sec**) → **16/16 (100%) upright drop-test pass in MuJoCo 4.2.0** (max tilt `0.040°`)
+The [upright drop test](tests/verify_mujoco_dataset.py) passed on 16 accepted mugs and 16 accepted bottles. This checks stability in one starting orientation.
 
-| 16 Contract-Verified Grasp Mugs (861 ms) | 16 Contract-Verified Grasp Bottles (423 ms) |
+| Example mug catalog | Example bottle catalog |
 |---|---|
 | ![Dataset Mugs](docs/images/dataset_mugs_catalog.png) | ![Dataset Bottles](docs/images/dataset_bottles_catalog.png) |
 
 ---
 
-## 6-View AI Agent Diagnostic Contact Sheet (~26–88 ms on Apple M4)
+## Six-view diagnostic sheet
 
-In one GPU pass, agents receive Perspective Beauty, Front/Right/Top orthographic blueprints with Center-of-Mass crosshair, an internal **Cross-Section SDF contour**, and a **45° 3D-Print Overhang Heatmap**:
+The Metal renderer combines six views including Perspective Beauty, Front/Right/Top orthographic blueprints with Center-of-Mass crosshair, an internal **Cross-Section SDF contour**, and a **45° 3D-Print Overhang Heatmap**:
 
 ![Robot Gripper 6-View Diagnostic Sheet](docs/images/robot_gripper_sheet.png)
 ![Ceramic Mug 6-View Diagnostic Sheet](docs/images/mug_sheet.png)
@@ -119,11 +127,12 @@ ensures {
 ## Quick Start (macOS Apple Silicon)
 
 ```sh
-git clone https://github.com/physical-ai-topics/solv3d.git
+git clone --branch verify/solv3d-cross-platform https://github.com/physical-ai-topics/solv3d.git
 cd solv3d
 swift build -c release
+mkdir -p out
 
-# 1. Agent learns the entire language in ~950 tokens
+# 1. Read the modeling reference
 .build/release/solv3d spec
 
 # 2. Evaluate constraints, run solve(), verify ensures{} contracts
@@ -138,7 +147,7 @@ swift build -c release
   --size 1280x720 --spp 4 \
   examples/mug.s3d
 
-# 4. Explore parameter variants in parallel (1 turn, 1 image)
+# 4. Explore parameter variants (1 turn, 1 image)
 .build/release/solv3d variants \
   --param cup_r=36mm:52mm --param cup_h=78mm:120mm \
   --out out/mug_variants.png examples/mug.s3d
@@ -153,7 +162,7 @@ swift build -c release
 .build/release/solv3d serve --port 3333 examples/robot_gripper.s3d
 ```
 
-## MCP Server (Zero Dependencies)
+## MCP server
 
 Add `mcp/solv3d-mcp.py` to Claude Code, Cursor, Claude Desktop, or any MCP client:
 
@@ -161,11 +170,13 @@ Add `mcp/solv3d-mcp.py` to Claude Code, Cursor, Claude Desktop, or any MCP clien
 claude mcp add -s user solv3d -- python3 /path/to/solv3d/mcp/solv3d-mcp.py
 ```
 
-Exposed MCP tools: `spec`, `eval`, `diagnose`, `render`, `variants`.
+Exposed MCP tools include `inspect`, `grasp`, `verify_motion`, `spec`, `eval`, `diagnose`, `render`, `variants`.
 
-## Articles, Slides & Documentation
+## Launch archive
 
-- **English X Launch Thread (Copy-Paste Ready)**: [docs/articles/x_launch_thread_en.md](docs/articles/x_launch_thread_en.md)
+The early comparisons and diagrams are historical. See the [current measurements](docs/validation.md) for reproducible results.
+
+- **Original launch copy**: [docs/articles/x_launch_thread_en.md](docs/articles/x_launch_thread_en.md)
 - **Presentation Slides (6 × 1920×1080 PNG, PHYSICAL AI TOPICS tone)**: [`docs/slides/slide_01_hero.png`](docs/slides/slide_01_hero.png) · [`slide_02_scaling_101x.png`](docs/slides/slide_02_scaling_101x.png) · [`slide_03_fair_benchmark.png`](docs/slides/slide_03_fair_benchmark.png) · [`slide_04_agent_vision.png`](docs/slides/slide_04_agent_vision.png) · [`slide_05_physical_ai_factory.png`](docs/slides/slide_05_physical_ai_factory.png) · [`slide_06_outro.png`](docs/slides/slide_06_outro.png)
 - [Main Technical Comparison & Benchmarks (JP)](docs/articles/01_solv3d_vs_bob_deep_dive.md)
 - [Industry Use Case 1: Physical AI & Robotics Hardware Prototyping (JP)](docs/articles/02_industry_physical_ai_robotics.md)
@@ -175,4 +186,4 @@ Exposed MCP tools: `spec`, `eval`, `diagnose`, `render`, `variants`.
 
 - **Author:** Issei Kuwatani (**inovie.inc**) — [physical-ai.media](https://physical-ai.media/)
 - **Repository:** [github.com/physical-ai-topics/solv3d](https://github.com/physical-ai-topics/solv3d)
-- **License:** MIT. See [LICENSE](LICENSE).
+- **License:** MIT. See [LICENSE](LICENSE). The bundled [libtess2](Vendor/CTess/README.md) retains its [own license](Vendor/CTess/LICENSE.txt).
