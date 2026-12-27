@@ -63,3 +63,5 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/test_mcp.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python bench/bob/platform_smoke.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

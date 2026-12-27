@@ -73,10 +73,10 @@ func printUsage() {
     solv3d — GPU-native Constraint-First 3D Modeling Engine for AI Agents
 
     Usage:
-      solv3d spec                                          Print compact language spec (~950 tokens)
-      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz] [--res 72] [--set k=v] <file.s3d | ->
+      solv3d spec                                          Print language reference
+      solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz|blend|fbx] [--res 72] [--set k=v] <file.s3d | ->
       solv3d diagnose --out sheet.png [--json] [--set k=v] <file.s3d | ->
-      solv3d render --out img.png [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
+      solv3d render --out img.png [--engine native|cycles] [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
       solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
@@ -155,6 +155,7 @@ func runMain() throws {
         var sheetImg: String? = nil
         var exports: [String] = []
         var jsonMode = (cmd == "eval")
+        var cycles = false
         var width = 1024, height = 768, spp = 4, meshRes = 72
         var overrides: [String: Double] = [:]
         var filePath: String? = nil
@@ -163,6 +164,12 @@ func runMain() throws {
         while i < args.count {
             let a = args[i]
             switch a {
+            case "--engine":
+                i += 1
+                guard i < args.count, ["native","cycles"].contains(args[i]) else {
+                    throw CLIError("expected --engine native or cycles")
+                }
+                cycles = args[i] == "cycles"
             case "--json": jsonMode = true
             case "--out", "-o":
                 i += 1; guard i < args.count else { throw CLIError("missing value after \(a)") }
@@ -216,7 +223,14 @@ func runMain() throws {
         var sheetMs: Double? = nil
         var exportStats: [ExportStat] = []
 
-        if let outImg, let metal {
+        if cycles {
+            guard let outImg, URL(fileURLWithPath:outImg).pathExtension.lowercased() == "png",
+                  (1...8192).contains(width), (1...8192).contains(height), (1...4096).contains(spp) else {
+                throw CLIError("Cycles needs --out image.png, dimensions up to 8192 and 1..4096 samples")
+            }
+            renderMs = try Exchange.export(scene:scene, path:outImg, metal:metal,
+                                           resolution:meshRes, render:[width,height,spp]).export_ms
+        } else if let outImg, let metal {
             let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
             try PNGWriter.writeRGBA(pix, width: width, height: height, to: outImg)
             renderMs = DiagnosticsEngine.roundTo(ms, 2)
@@ -261,7 +275,7 @@ func runMain() throws {
         if jsonMode {
             let result = RenderOutputJSON(
                 ok: diag.ok,
-                gpu: metal?.gpuName ?? "CPU",
+                gpu: cycles ? "Blender Cycles CPU" : metal?.gpuName ?? "CPU",
                 render_ms: renderMs,
                 sheet_ms: sheetMs,
                 exports: exportStats,
@@ -282,7 +296,7 @@ func runMain() throws {
             for w in diag.warnings {
                 print("  warning: \(w)")
             }
-            if let ms = renderMs, let outImg { print("  rendered: \(outImg) (\(width)x\(height), \(ms)ms on \(metal?.gpuName ?? "GPU"))") }
+            if let ms = renderMs, let outImg { print("  rendered: \(outImg) (\(width)x\(height), \(ms)ms on \(cycles ? "Blender Cycles CPU" : metal?.gpuName ?? "CPU"))") }
             if let ms = sheetMs, let sheetImg { print("  6-view sheet: \(sheetImg) (\(ms)ms on \(metal?.gpuName ?? "GPU"))") }
             for e in exportStats { print("  exported: \(e.path) (\(e.triangles) tris, \(e.vertices) verts, \(e.export_ms)ms)") }
         }

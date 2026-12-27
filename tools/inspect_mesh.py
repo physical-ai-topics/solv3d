@@ -15,6 +15,20 @@ OUTPUT = FORMATS | {".x3d", ".wrl", ".dae", ".amf", ".usda", ".usdz"}
 Y_TO_Z = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
 
 
+def component_count(edges, count):
+    # Link larger roots to smaller ones and compress all paths in batches.
+    parents = np.arange(count)
+    while True:
+        a, b = parents[edges.T]
+        different = a != b
+        if not different.any():
+            return int(np.count_nonzero(parents == np.arange(count)))
+        a, b = a[different], b[different]
+        np.minimum.at(parents, np.maximum(a, b), np.minimum(a, b))
+        while not np.array_equal(parents[parents], parents):
+            parents = parents[parents]
+
+
 def inspect(path, output=None, scale=1.0):
     ext = path.suffix.lower()
     if ext not in FORMATS | SOLIDS or (output and output.suffix.lower() not in OUTPUT | SOLIDS):
@@ -58,15 +72,31 @@ def inspect(path, output=None, scale=1.0):
     # STL and textured assets can have multiple indices at the same position.
     points, ids = np.unique(mesh.vertices, axis=0, return_inverse=True)
     tri = ids.ravel()[mesh.faces]
+    used, inverse = np.unique(tri, return_inverse=True)
+    points, tri = points[used], inverse.reshape(tri.shape)
     corners = points[tri]
     area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     degenerate = int((np.linalg.norm(area, axis=1) == 0).sum())
     directed = np.vstack([tri[:, (0, 1)], tri[:, (1, 2)], tri[:, (2, 0)]])
-    _, counts = np.unique(np.sort(directed, axis=1), axis=0, return_counts=True)
-    repeated = len(directed) - len(np.unique(directed, axis=0))
+    edges, counts = np.unique(np.sort(directed, axis=1), axis=0, return_counts=True)
+    oriented, multiplicity = np.unique(directed, axis=0, return_counts=True)
+    repeated = len(directed) - len(oriented)
+    components = component_count(edges, len(points))
+    chi = len(points) - len(edges) + len(tri)
+    genus = components - chi / 2
+
+    def samples(pairs):
+        return (points[pairs[:8]] * 1000).tolist()
+
     closed = bool(np.all(counts == 2) and repeated == 0 and degenerate == 0)
     stats = {
         "ok": closed,
+        "components": components,
+        "genus_if_manifold": int(genus) if closed and genus >= 0 and genus.is_integer() else None,
+        "surface_area_mm2": float(mesh.area) * 1e6,
+        "boundary_samples_mm": samples(edges[counts == 1]),
+        "nonmanifold_samples_mm": samples(edges[counts > 2]),
+        "repeated_directed_samples_mm": samples(oriented[multiplicity > 1]),
         "triangles": len(tri),
         "vertices": len(points),
         "size_mm": (mesh.extents * 1000).tolist(),

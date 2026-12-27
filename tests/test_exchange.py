@@ -37,13 +37,25 @@ class ExchangeTests(unittest.TestCase):
         glb = self.root / "plate.glb"
         result = run("inspect", step, "--export", glb)
         self.assertTrue(result["mesh"]["ok"])
-        self.assert_size(run("inspect", glb), (40, 20, 6))
+        hole = run("inspect", glb)
+        self.assert_size(hole, (40, 20, 6))
+        self.assertEqual(hole["genus_if_manifold"], 1)
+        self.assertEqual(hole["components"], 1)
         run("inspect", glb, "--export", self.root / "fake.step", status=1)
         self.assertFalse((self.root / "fake.step").exists())
 
     def assert_size(self, stats, dimensions):
         for actual, wanted in zip(stats["size_mm"], dimensions, strict=True):
             self.assertAlmostEqual(actual, wanted, delta=0.001)
+
+    def test_open_mesh_locations(self):
+        path = self.root / "loose.obj"
+        path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 3 0 0\nv 4 0 0\nv 3 1 0\nf 1 2 3\nf 4 5 6\n")
+        bad = run("inspect", path, "--scale", "0.001", status=2)
+        self.assertEqual(bad["components"], 2)
+        self.assertIsNone(bad["genus_if_manifold"])
+        self.assertEqual(len(bad["boundary_samples_mm"]), 6)
+        self.assertIn([[0, 0, 0], [1, 0, 0]], bad["boundary_samples_mm"])
 
     def test_mirror_and_refusal(self):
         path = self.root / "symmetry.stp"

@@ -23,6 +23,7 @@ public enum SpecText {
     - `loft(profiles=[foot,neck],z=[0,32mm])`  # same vertex counts, matching vertex order, increasing Z
     - `sweep(rect2d(4mm,6mm),path=[(0,0,0),(5mm,0,20mm)])`  # parallel XY sections, increasing Z
     - `bezier([(0,0,0),(0,0,10mm),(8mm,0,12mm)],segments=12)` and `spline(points)` return paths for tube
+    - `resample(path,count=24)`  # evenly spaced by polyline length, includes endpoints
     - `hex(r, h)`                     # hexagonal prism (bolts/nuts)
 
     ## 2. Pipeline Operators (`shape | op(...)`, multiline allowed)
@@ -35,7 +36,7 @@ public enum SpecText {
     - `array(step=(x,y,z), count=(nx,ny,nz))`
     - `twist(deg_per_m)` / `bend(deg_per_m)`
 
-    Booleans (`at=[(x,y,z), ...]` supports batch hole/part patterns):
+    Booleans (`at=[(x,y,z), ...]` or use `cut([tool1,tool2])` and `add([part1,part2])`):
     - `add(other, at=)` / `smooth_add(other, k=5mm, at=)`
     - `cut(other, at=)` / `smooth_cut(other, k=4mm, at=)`
     - `intersect(other)` / `smooth_intersect(other, k=4mm)`
@@ -51,7 +52,7 @@ public enum SpecText {
 
     Materials:
     - `mat("preset", color=(r,g,b), metallic=0..1, roughness=0.04..1, emission=0..10, pattern=)`
-    - Presets: ceramic, walnut, oak, steel, aluminum, titanium, brass, gold, copper,
+    - Colors accept sRGB triples or "#RRGGBB" strings.\n    - Presets: ceramic, walnut, oak, steel, aluminum, titanium, brass, gold, copper,
       rubber, plastic, matte, carbon, marble, emissive, anodized_orange, anodized_blue, dark_metal
 
     ## 3. Parameters, Auto-Optimization (`solve`), and Rattle-Style Contracts (`ensures`)
@@ -88,6 +89,9 @@ public enum SpecText {
 
     Optional exchange tools support `eval --json --export part.step model.s3d` and `inspect part.step --export part.glb`.
     Use hard booleans for STEP/IGES/BREP. For blends or deformation, export a mesh (GLB/STL/OBJ).
+
+    With Blender installed, export rigid armatures via `--export arm.blend` or `--export arm.fbx`.
+    `render --engine cycles --out model.png --spp 32 model.s3d` uses Blender CPU path tracing.
 
     Agent workflow:
     1. `solv3d eval --json model.s3d`           # ms-speed constraints + solve + contracts + physics JSON

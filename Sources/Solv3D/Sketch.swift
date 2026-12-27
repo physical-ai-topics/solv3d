@@ -60,6 +60,29 @@ enum Sketch {
     return pts
   }
 
+  // Place samples at equal arc length on the original polyline. Preserve
+  // both endpoints and skip consecutive duplicate source points.
+  static func resample(_ path: [Vec3], count: Int) throws -> [Vec3] {
+    var lengths: [Float] = [0]
+    for i in 1..<path.count {
+      lengths.append(lengths[i - 1] + simd_length(path[i] - path[i - 1]))
+    }
+    guard let total = lengths.last, total.isFinite, total > 0 else {
+      throw DSLError("resample requires nonzero finite path length")
+    }
+    var output = [path[0]]
+    var index = 1
+    for i in 1..<(count - 1) {
+      let target = total * (Float(i) / Float(count - 1))
+      while index < path.count - 1 && lengths[index] <= target { index += 1 }
+      let span = lengths[index] - lengths[index - 1]
+      let t = span > 0 ? (target - lengths[index - 1]) / span : 1
+      output.append(path[index - 1] + (path[index] - path[index - 1]) * t)
+    }
+    output.append(path[path.count - 1])
+    return output
+  }
+
   static func curve(_ controls: [Vec3], segments: Int, bezier: Bool) -> [Vec3] {
     let end = controls.count - 1
     return (0...segments).map { j -> Vec3 in

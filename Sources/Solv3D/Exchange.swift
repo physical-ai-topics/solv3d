@@ -7,10 +7,10 @@ import Foundation
 enum Exchange {
   static let solids = Set(["step", "stp", "brep", "iges", "igs"])
   static let extensions = solids.union([
-    "ply", "off", "3mf", "usda", "usdz", "dae", "amf", "wrl", "x3d", "gltf",
+    "ply", "off", "3mf", "usda", "usdz", "dae", "amf", "wrl", "x3d", "gltf", "fbx", "blend",
   ])
 
-  static func python(_ relative: String, _ arguments: [String]) throws -> Process {
+  private static func scriptRoot(_ relative: String) throws -> URL {
     let env = ProcessInfo.processInfo.environment
     let binary = Bundle.main.executableURL!.resolvingSymlinksInPath()
     var root = binary.deletingLastPathComponent()
@@ -25,6 +25,14 @@ enum Exchange {
     guard FileManager.default.fileExists(atPath: script) else {
       throw CLIError("set SOLV3D_ROOT to the solv3d checkout")
     }
+    return root
+  }
+
+  static func python(_ relative: String, _ arguments: [String]) throws -> Process {
+    let env = ProcessInfo.processInfo.environment
+    let binary = Bundle.main.executableURL!.resolvingSymlinksInPath()
+    let root = try scriptRoot(relative)
+    let script = root.appendingPathComponent(relative).path
     #if os(Windows)
       let pythonPath = "Scripts/python.exe"
     #else
@@ -49,7 +57,50 @@ enum Exchange {
     return proc
   }
 
-  static func export(scene: EvaluatedScene, path: String, metal: MetalEngine?, resolution: Int)
+  private static func blender(_ scene: EvaluatedScene, input: URL, output: URL, render: [Int]?)
+    throws -> Process
+  {
+    let settings = input.deletingLastPathComponent().appendingPathComponent("scene.json")
+    func vector(_ p: Vec3) -> [Float] { [p.x, p.y, p.z] }
+    let links: [[String: Any]] = scene.links.map { link in
+      [
+        "id": link.id, "parent": link.parent ?? "", "parts": link.parts, "kind": link.kind,
+        "origin": vector(link.origin), "axis": vector(link.axis),
+        "limits": [link.lower, link.upper],
+      ]
+    }
+    let lights: [[String: Any]] = scene.lights.map {
+      ["pos": vector($0.pos), "color": vector($0.color), "power": $0.power]
+    }
+    var config: [String: Any] = [
+      "links": links, "lights": lights, "studio": scene.renderSettings.studio,
+      "fov": scene.camera.fov,
+    ]
+    config["eye"] = scene.camera.eye.map(vector)
+    config["look"] = scene.camera.look.map(vector)
+    config["render"] = render
+    try JSONSerialization.data(withJSONObject: config).write(to: settings)
+    let process = Process()
+    let bundled = "/Applications/Blender.app/Contents/MacOS/Blender"
+    if let override = ProcessInfo.processInfo.environment["SOLV3D_BLENDER"] {
+      process.executableURL = URL(fileURLWithPath: override)
+    } else if FileManager.default.isExecutableFile(atPath: bundled) {
+      process.executableURL = URL(fileURLWithPath: bundled)
+    } else {
+      process.executableURL = URL(fileURLWithPath: try executable("blender"))
+    }
+    let relative = "tools/blender_exchange.py"
+    process.arguments = [
+      "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
+      "--python", try scriptRoot(relative).appendingPathComponent(relative).path, "--", input.path,
+      settings.path, output.path,
+    ]
+    return process
+  }
+
+  static func export(
+    scene: EvaluatedScene, path: String, metal: MetalEngine?, resolution: Int, render: [Int]? = nil
+  )
     throws -> ExportStat
   {
     let start = monotonicSeconds()
@@ -69,9 +120,14 @@ enum Exchange {
         scene: scene, to: input.path, metal: metal, resolution: resolution)
     }
     let staged = tmp.appendingPathComponent("export." + output.pathExtension)
-    let proc = try python(
-      native ? "tools/cad_solid.py" : "tools/inspect_mesh.py",
-      [input.path, "--export", staged.path])
+    let proc: Process
+    if render != nil || ["blend", "fbx"].contains(output.pathExtension.lowercased()) {
+      proc = try blender(scene, input: input, output: staged, render: render)
+    } else {
+      proc = try python(
+        native ? "tools/cad_solid.py" : "tools/inspect_mesh.py",
+        [input.path, "--export", staged.path])
+    }
     let log = tmp.appendingPathComponent("result.txt")
     _ = FileManager.default.createFile(atPath: log.path, contents: nil)
     let handle = try FileHandle(forWritingTo: log)

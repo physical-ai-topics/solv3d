@@ -44,6 +44,25 @@ class Engine(unittest.TestCase):
         ]:
             self.assertFalse(evaluate("part = " + bad, status=1)["ok"])
 
+    def test_lists_paths_and_color(self):
+        batch = "box(40mm,20mm,6mm) | cut([cyl(5mm,10mm),cyl(4mm,10mm,at=(6mm,0,0))])"
+        chained = batch.replace("cut([", "cut(").replace("),cyl", ")) | cut(cyl").replace("])", ")")
+
+        def volume(expression):
+            return evaluate("part=" + expression)["diagnostics"]["parts"][0]["volume_ml"]
+
+        self.assertAlmostEqual(volume(batch + ' | mat("steel",color="#70aACc")'), volume(chained))
+        points = "resample([(0,0,0),(0,0,0),(0,0,1),(0,0,4)],count=5)"
+        self.assertAlmostEqual(
+            volume("tube(points=" + points + ",r=1)"), volume("capsule((0,0,0),(0,0,4),1)")
+        )
+        for bad in [
+            'box(1,1,1) | mat(color="#GG0000")',
+            "box(1,1,1) | cut([sphere(1),2])",
+            "tube(points=resample([(0,0,0),(0,0,0)],5),r=1)",
+        ]:
+            self.assertFalse(evaluate("a=" + bad, status=1)["ok"])
+
     def test_overlap_contact_and_unknown_names(self):
         scene = "pin = box(10mm,10mm,10mm)\nb = box(10mm,10mm,10mm) | at(OFFSET,0,0)\nensures { TEST }"
         for offset, predicate, code in [

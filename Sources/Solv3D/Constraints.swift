@@ -503,6 +503,16 @@ public final class SceneEvaluator {
                 gear = .subtract(gear,.cylinder(radius: Float(bore/2),halfHeight:h,round:0),k:0)
             }
             return .shape(gear,gear.conservativeAABB(),0)
+        case "resample":
+            let raw = try expectNumber(a.named("count") ?? a.pos(1), loc: loc)
+            guard let count = Int(exactly: raw), (2...512).contains(count),
+                  case let .list(items)? = a.named("points") ?? a.pos(0), (2...512).contains(items.count) else {
+                throw DSLError("resample requires a path and count in 2..512", loc: loc)
+            }
+            let points = try items.map { try expectVec3($0, loc: loc) }
+            let samples = try Sketch.resample(points, count: count)
+            return .list(samples.map { .vec3($0) })
+
         case "bezier", "spline":
             let samples = try expectNumber(a.named("segments") ?? .number(24),loc:loc)
             guard case let .list(items)? = a.named("points") ?? a.pos(0), (2...32).contains(items.count),
@@ -587,7 +597,7 @@ public final class SceneEvaluator {
             return .shape(node, node.conservativeAABB(), 0)
 
         default:
-            throw DSLError("unknown function '\(name)'", loc: loc, hint: "available shapes: box, cyl, cone, sphere, torus, capsule, hex, tube, extrude, revolve")
+            throw DSLError("unknown function '\(name)'", loc: loc, hint: "available shapes: box, cyl, cone, sphere, torus, capsule, hex, tube, extrude, revolve, loft, sweep, gear")
         }
     }
 
@@ -777,10 +787,7 @@ public final class SceneEvaluator {
         // MARK: - Booleans (with optional `at=[...]` batch placement!)
         case "add", "union", "smooth_add":
             let k = Float(try a.named("k").map { try expectNumber($0, loc: loc) } ?? (op == "smooth_add" ? 0.005 : 0.0))
-            guard let targetVal = a.pos(0), case let .shape(other, otherBB, _) = targetVal else {
-                throw DSLError("'\(op)' requires a shape argument", loc: loc)
-            }
-            let instances = try expandInstances(other, otherBB, atArg: a.named("at"), loc: loc)
+            let instances = try booleanParts(a.pos(0), at: a.named("at"), loc: loc)
             var curN = node
             var curBB = aabb
             for (instN, instBB) in instances {
@@ -791,10 +798,7 @@ public final class SceneEvaluator {
 
         case "cut", "sub", "smooth_cut":
             let k = Float(try a.named("k").map { try expectNumber($0, loc: loc) } ?? (op == "smooth_cut" ? 0.004 : 0.0))
-            guard let targetVal = a.pos(0), case let .shape(other, otherBB, _) = targetVal else {
-                throw DSLError("'\(op)' requires a shape argument", loc: loc)
-            }
-            let instances = try expandInstances(other, otherBB, atArg: a.named("at"), loc: loc)
+            let instances = try booleanParts(a.pos(0), at: a.named("at"), loc: loc)
             var curN = node
             for (instN, instBB) in instances {
                 if !aabb.overlaps(instBB.expanded(by: k + 1e-4)) {
@@ -903,7 +907,16 @@ public final class SceneEvaluator {
                 }
             }
             if let c = a.named("color") {
-                m.color = MaterialDef.srgbToLinear(try expectVec3(c, loc: loc))
+                if case let .string(hex) = c {
+                    guard hex.hasPrefix("#"), hex.utf8.count == 7, hex.dropFirst().allSatisfy({ $0.isHexDigit }),
+                          let bits = UInt32(hex.dropFirst(), radix: 16) else {
+                        throw DSLError("expected an sRGB color in #RRGGBB format", loc: loc)
+                    }
+                    let rgb = Vec3(Float(bits >> 16), Float((bits >> 8) & 255), Float(bits & 255))
+                    m.color = MaterialDef.srgbToLinear(rgb / 255)
+                } else {
+                    m.color = MaterialDef.srgbToLinear(try expectVec3(c, loc: loc))
+                }
             }
             if let met = a.named("metallic") { m.metallic = clamp(Float(try expectNumber(met, loc: loc)), 0, 1) }
             if let rgh = a.named("roughness") { m.roughness = clamp(Float(try expectNumber(rgh, loc: loc)), 0.04, 1) }
@@ -926,6 +939,21 @@ public final class SceneEvaluator {
 
         default:
             throw DSLError("unknown pipeline operator '\(op)'", loc: loc, hint: "check `solv3d spec` for supported operators")
+        }
+    }
+
+    private func booleanParts(_ value: RuntimeValue?, at: RuntimeValue?, loc: SourceLoc) throws -> [(SDFNode, AABB)] {
+        if case let .shape(child, bounds, _)? = value {
+            return try expandInstances(child, bounds, atArg: at, loc: loc)
+        }
+        guard case let .list(items)? = value, (1...512).contains(items.count), at == nil else {
+            throw DSLError("expected a shape with optional at= or a list of placed shapes", loc: loc)
+        }
+        return try items.map { item in
+            guard case let .shape(child, bounds, _) = item else {
+                throw DSLError("expected a list of shapes", loc: loc)
+            }
+            return (child, bounds)
         }
     }
 
