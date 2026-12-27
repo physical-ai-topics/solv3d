@@ -45,7 +45,12 @@ enum Lettering {
               points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
             throw DSLError("expected visible text with up to 8192 outline points")
         }
-        let center = (points.reduce(points[0],simd_min) + points.reduce(points[0],simd_max)) / 2
+        var lo = points[0], hi = points[0]
+        for p in points {
+            lo = Vec2(min(p.x,lo.x),min(p.y,lo.y))
+            hi = Vec2(max(p.x,hi.x),max(p.y,hi.y))
+        }
+        let center = (lo+hi)/2
         let centered = loops.map { loop in loop.map { $0-center } }
         return try Prism.contours(centered, halfHeight: height / 2)
     }

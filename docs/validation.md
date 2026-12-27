@@ -52,7 +52,7 @@ To isolate the controller effect, repeating the original 3 mm pad at −3 mm als
 
 ## Platforms
 
-`swift build -c release` produces the native CLI. On macOS the release build used Apple Silicon and Metal. The [Actions workflow](../.github/workflows/verify-platforms.yml) targets x86-64 Windows Server 2025 with Swift 6.3.3 and Ubuntu 24.04 with the runner's Swift toolchain. Each runs CLI tests, an MCP stdio session, a CPU preview, STL and GLB export and the optional Python 3.12 exchange tests. A separate local Linux AArch64 VM used the Swift 6.3.3 static musl SDK. It ran eight GLB exports, a 96 × 72 CPU preview and a six-pose tool-changer check. The live studio is macOS-only. MuJoCo and Blender integration measurements here are from the Mac.
+`swift build -c release` produces the native CLI. On macOS the release build used Apple Silicon and Metal. The [Actions workflow](../.github/workflows/verify-platforms.yml) targets x86-64 Windows Server 2025 with Swift 6.4.3 and Ubuntu 24.04 with the runner's Swift toolchain. Each runs CLI tests, an MCP stdio session, a CPU preview, STL and GLB export and the optional Python 3.12 exchange tests. A separate local Linux AArch64 VM used the Swift 6.3.3 static musl SDK. It ran eight GLB exports, a 96 × 72 CPU preview and a six-pose tool-changer check. The live studio is macOS-only. MuJoCo and Blender integration measurements here are from the Mac.
 
 For Windows PowerShell, install the Swift toolchain and Python 3.12, then run from this checkout.
 
