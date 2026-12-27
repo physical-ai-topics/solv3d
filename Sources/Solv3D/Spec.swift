@@ -15,6 +15,8 @@ public enum SpecText {
     - `sphere(r, at=)`
     - `torus(R, r)`                   # XY ring, Z axis
     - `capsule((x0,y0,z0), (x1,y1,z1), r)`
+    - `text("B08",size=14mm,h=2mm,tracking=0)` # centered raised outlines. Size is cap height.
+      Built-in Latin subset. On macOS add `font="HiraginoSans-W6"` for installed Japanese glyphs.
     - `extrude([(0,0),(8mm,0),(0,5mm)], h=4mm)`  # simple XY polygon, centered on Z
     - `revolve([(0,0),(5mm,0),(4mm,6mm),(0,6mm)])`  # (radius,Z) around Z
     - `tube(points=[(0,0,0),(0,0,4mm),(4mm,0,4mm)], r=1mm)`
@@ -36,6 +38,11 @@ public enum SpecText {
     - `array(step=(x,y,z), count=(nx,ny,nz))`
     - `twist(deg_per_m)` / `bend(deg_per_m)`
 
+    - `taper(top=0.8,bottom=1)` scales XY about the center, linearly along Z.
+    - `curve(path=points)` moves section centers to absolute XY along an increasing Z path spanning the part.
+    - `lattice(grid=(2,2,2),offsets=[...])` takes one XYZ displacement per control, X fastest, then Y and Z.
+      Use 2..6 controls per axis and moderate offsets. Steep changes fail validation.
+
     Booleans (`at=[(x,y,z), ...]` or use `cut([tool1,tool2])` and `add([part1,part2])`):
     - `add(other, at=)` / `smooth_add(other, k=5mm, at=)`
     - `cut(other, at=)` / `smooth_cut(other, k=4mm, at=)`
@@ -52,8 +59,16 @@ public enum SpecText {
 
     Materials:
     - `mat("preset", color=(r,g,b), metallic=0..1, roughness=0.04..1, emission=0..10, pattern=)`
-    - Colors accept sRGB triples or "#RRGGBB" strings.\n    - Presets: ceramic, walnut, oak, steel, aluminum, titanium, brass, gold, copper,
-      rubber, plastic, matte, carbon, marble, emissive, anodized_orange, anodized_blue, dark_metal
+    - Colors accept sRGB triples or "#RRGGBB" strings.
+    - Presets: ceramic, walnut, oak, steel, aluminum, titanium, brass, gold, copper,
+      rubber, plastic, matte, carbon, marble, emissive, anodized_orange, anodized_blue, dark_metal,
+      glass, water, lacquer, velvet
+    - `unwrap()` packs UV charts per part. `unwrap("box")` projects each face onto a box.
+    - `mat("lacquer",clearcoat=0.8,coat_roughness=0.1,anisotropy=0.2,sheen=0.1)`
+    - `mat("glass",transmission=0.95,ior=1.52)` # factors in 0..1, IOR in 1..3
+    - `mat(texture="color.png",normal_map="normal.png",orm="orm.png",tile=1)`
+      Local PNG/JPEG under the source directory (working directory for stdin). ORM packs occlusion,
+      roughness, metallic in RGB. Textures default to box UVs. Use GLB/glTF for embedded maps.
 
     ## 3. Parameters, Auto-Optimization (`solve`), and Rattle-Style Contracts (`ensures`)
     ```
@@ -78,6 +93,8 @@ public enum SpecText {
     ## 4. Scene Directives & CLI Loop
     - `camera((x,y,z), look=(x,y,z), fov=36)` (auto-framed if omitted)
     - `light(at=(x,y,z), color=(r,g,b), power=2.5)`
+    - `light(at=[(0,1,1),(1,0,1)],power=3,radius=0.2)` # area samples per source, up to 128 lights
+    - `camera((0,-1,1),look=(0,0,0),focus=1.41,aperture=2mm)` # lens radius and focal distance
     - `studio("warm" | "cool" | "dark" | "daylight")`
 
     - `link("base", parts=["stand"])` then `link("arm", parent="base", parts=["bar"], joint="hinge", axis=(0,0,1), limits=(-90,90))`
@@ -87,6 +104,9 @@ public enum SpecText {
     `animate --check-only --all-pairs --param t=0:1 --frames 48 --report checks.json model.s3d` includes both endpoints.
     `grasp --mass-g 500 --budget 10` runs the bundled MuJoCo bottle task. `inspect model.glb` audits a mesh.
 
+    `render --engine trace --out model.png --spp 64 model.s3d` runs the built-in CPU path tracer.
+    Use `--transparent` for cutouts or `--no-denoise` to retain raw sampling noise.
+    Native exports include GLB, glTF, STL, OBJ, OFF, PLY, 3MF, AMF, X3D, WRL, URDF and MJCF.
     Optional exchange tools support `eval --json --export part.step model.s3d` and `inspect part.step --export part.glb`.
     Use hard booleans for STEP/IGES/BREP. For blends or deformation, export a mesh (GLB/STL/OBJ).
 

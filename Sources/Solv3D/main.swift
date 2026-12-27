@@ -76,7 +76,7 @@ func printUsage() {
       solv3d spec                                          Print language reference
       solv3d eval [--json] [--export out.glb|stl|obj|xml|urdf|step|3mf|usdz|blend|fbx] [--res 72] [--set k=v] <file.s3d | ->
       solv3d diagnose --out sheet.png [--json] [--set k=v] <file.s3d | ->
-      solv3d render --out img.png [--engine native|cycles] [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
+      solv3d render --out img.png [--engine native|trace|cycles] [--transparent] [--size 1280x720] [--spp 4] [--sheet s.png] [--export out.glb|xml|urdf] <file.s3d | ->
       solv3d variants --param k=lo:hi [--param k2=lo:hi] --out grid.png [--count 4] <file.s3d>
       solv3d grasp [--shape bottle|box] [--mass-g 500] [--budget 10] [--exhaustive] [--out-dir out/grasp]
       solv3d inspect <model.glb|gltf|stl|obj|ply|off|3mf|step|iges|brep> [--export output.stl] [--scale 1]
@@ -157,7 +157,7 @@ func runMain() throws {
         var sheetImg: String? = nil
         var exports: [String] = []
         var jsonMode = (cmd == "eval")
-        var cycles = false
+        var cycles = false, trace = false, transparent = false, denoise = true
         var width = 1024, height = 768, spp = 4, meshRes = 72
         var overrides: [String: Double] = [:]
         var filePath: String? = nil
@@ -168,10 +168,13 @@ func runMain() throws {
             switch a {
             case "--engine":
                 i += 1
-                guard i < args.count, ["native","cycles"].contains(args[i]) else {
-                    throw CLIError("expected --engine native or cycles")
+                guard i < args.count, ["native","trace","cycles"].contains(args[i]) else {
+                    throw CLIError("expected --engine native, trace or cycles")
                 }
                 cycles = args[i] == "cycles"
+                trace = args[i] == "trace"
+            case "--transparent": transparent = true
+            case "--no-denoise": denoise = false
             case "--json": jsonMode = true
             case "--out", "-o":
                 i += 1; guard i < args.count else { throw CLIError("missing value after \(a)") }
@@ -225,6 +228,10 @@ func runMain() throws {
         var sheetMs: Double? = nil
         var exportStats: [ExportStat] = []
 
+        let rendererName = cycles ? "Blender Cycles CPU" :
+            ((trace || transparent || scene.needsTrace) && outImg != nil ? "solv3d CPU trace" : metal?.gpuName ?? "CPU")
+        if transparent && cycles { throw CLIError("transparent backgrounds require native trace") }
+        if (trace || transparent) && outImg == nil { throw CLIError("trace needs --out image.png") }
         if cycles {
             guard let outImg, URL(fileURLWithPath:outImg).pathExtension.lowercased() == "png",
                   (1...8192).contains(width), (1...8192).contains(height), (1...4096).contains(spp) else {
@@ -233,7 +240,7 @@ func runMain() throws {
             renderMs = try Exchange.export(scene:scene, path:outImg, metal:metal,
                                            resolution:meshRes, render:[width,height,spp]).export_ms
         } else if let outImg, let metal {
-            let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
+            let (pix, ms) = try metal.renderBeauty(scene:scene,width:width,height:height,spp:spp,trace:trace,transparent:transparent,denoise:denoise,resolution:meshRes)
             try PNGWriter.writeRGBA(pix, width: width, height: height, to: outImg)
             renderMs = DiagnosticsEngine.roundTo(ms, 2)
         }
@@ -277,7 +284,7 @@ func runMain() throws {
         if jsonMode {
             let result = RenderOutputJSON(
                 ok: diag.ok,
-                gpu: cycles ? "Blender Cycles CPU" : metal?.gpuName ?? "CPU",
+                gpu: rendererName,
                 render_ms: renderMs,
                 sheet_ms: sheetMs,
                 exports: exportStats,
@@ -298,7 +305,7 @@ func runMain() throws {
             for w in diag.warnings {
                 print("  warning: \(w)")
             }
-            if let ms = renderMs, let outImg { print("  rendered: \(outImg) (\(width)x\(height), \(ms)ms on \(cycles ? "Blender Cycles CPU" : metal?.gpuName ?? "CPU"))") }
+            if let ms = renderMs, let outImg { print("  rendered: \(outImg) (\(width)x\(height), \(ms)ms on \(rendererName))") }
             if let ms = sheetMs, let sheetImg { print("  6-view sheet: \(sheetImg) (\(ms)ms on \(metal?.gpuName ?? "GPU"))") }
             for e in exportStats { print("  exported: \(e.path) (\(e.triangles) tris, \(e.vertices) verts, \(e.export_ms)ms)") }
         }
@@ -627,7 +634,7 @@ func runMain() throws {
             }
 
             if let metal {
-                let (pix, ms) = try metal.renderBeauty(scene: scene, width: width, height: height, spp: spp)
+                let (pix, ms) = try metal.renderBeauty(scene:scene,width:width,height:height,spp:spp)
                 gpuRenderMs += ms
                 try stdinPipe.fileHandleForWriting.write(contentsOf: Data(pix))
             }

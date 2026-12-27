@@ -61,6 +61,13 @@ try:
     assert len(r4["result"]["content"]) == 2
     assert r4["result"]["content"][1]["type"] == "image"
 
+    trace = rpc("tools/call", {"name": "render", "arguments": {
+        "script": script, "engine": "trace", "transparent": True, "size": "96x72", "spp": 2,
+    }}, 15)["result"]
+    assert not trace["isError"], trace["content"][0]["text"][:200]
+    assert json.loads(trace["content"][0]["text"])["gpu"] == "solv3d CPU trace"
+    assert trace["content"][1]["data"].startswith("iVBORw0KGgo")
+
     for i, args in enumerate([{"budget": 101}, {"shape": "sphere"}, {"out_dir": "/"}], 6):
         bad = rpc("tools/call", {"name": "grasp", "arguments": args}, i)
         assert bad["result"]["isError"], bad

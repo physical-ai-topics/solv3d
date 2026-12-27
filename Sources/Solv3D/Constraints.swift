@@ -25,12 +25,15 @@ public struct CameraConfig: Sendable {
     public var eye: Vec3?
     public var look: Vec3?
     public var fov: Float = 36.0
+    var focus: Float?
+    var aperture: Float = 0
 }
 
 public struct LightConfig: Sendable {
     public var pos: Vec3
     public var color: Vec3
     public var power: Float
+    var radius: Float = 0
 }
 
 public struct RenderSettings: Sendable {
@@ -53,6 +56,11 @@ public struct EvaluatedScene: Sendable {
     public let warnings: [String]
     public let solveBlocks: [SolveBlock]
     public let ensuresClauses: [ConstraintClause]
+
+    var needsTrace: Bool {
+        camera.aperture > 0 || lights.count > 1 || lights.contains { $0.radius > 0 } ||
+        visibleParts.contains { materials[Int($0.materialIndex)].surface.advanced }
+    }
 
     public var visibleParts: [PartObj] {
         parts.filter { !$0.isHelper }
@@ -267,12 +275,25 @@ public final class SceneEvaluator {
             if let fovV = vals.named("fov") ?? vals.pos(2) {
                 camera.fov = Float(try expectNumber(fovV, loc: loc))
             }
+            if let arg=vals.named("focus") { camera.focus = Float(try expectNumber(arg,loc:loc)) }
+            if let arg=vals.named("aperture") { camera.aperture = Float(try expectNumber(arg,loc:loc)) }
+            guard camera.fov>0 && camera.fov<179 && camera.aperture>=0 && (camera.focus ?? 1)>0 else {
+                throw DSLError("expected fov in (0,179), positive focus and nonnegative aperture",loc:loc)
+            }
         case "light":
             let vals = try evalArgs(args)
-            let pos = try expectVec3(vals.named("at") ?? vals.pos(0) ?? .vec3(Vec3(0.6, -0.6, 1.0)), loc: loc)
-            let col = vals.named("color").flatMap { try? expectVec3($0, loc: loc) } ?? Vec3(1, 0.96, 0.90)
-            let power = Float(try vals.named("power").map { try expectNumber($0, loc: loc) } ?? 1.5)
-            lights.append(LightConfig(pos: pos, color: col, power: power))
+            let position=vals.named("at") ?? vals.pos(0) ?? .vec3(Vec3(0.6,-0.6,1))
+            let locations:[RuntimeValue]
+            if case let .list(items)=position { locations=items } else { locations=[position] }
+            let col=try expectVec3(vals.named("color") ?? .vec3(Vec3(1,0.96,0.9)),loc:loc)
+            let power = Float(try expectNumber(vals.named("power") ?? .number(1.5),loc:loc))
+            let radius = Float(try expectNumber(vals.named("radius") ?? .number(0),loc:loc))
+            guard radius>=0, power>=0, col.min()>=0, !locations.isEmpty, lights.count+locations.count<=128 else {
+                throw DSLError("expected 1..128 lights, nonnegative radius, color and power",loc:loc)
+            }
+            for point in locations {
+                lights.append(LightConfig(pos:try expectVec3(point,loc:loc),color:col,power:power,radius:radius))
+            }
         case "studio":
             let vals = try evalArgs(args)
             if let s = vals.pos(0) ?? vals.named("preset"), case let .string(preset) = s {

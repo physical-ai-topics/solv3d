@@ -207,7 +207,14 @@ extension MetalEngine {
     }
 
     /// Render beauty image of an evaluated scene
-    public func renderBeauty(scene: EvaluatedScene, width: Int, height: Int, spp: Int) throws -> ([UInt8], Double) {
+    public func renderBeauty(scene: EvaluatedScene, width: Int, height: Int, spp: Int,
+                             trace: Bool = false, transparent: Bool = false, denoise: Bool = true, resolution: Int = 72) throws -> ([UInt8], Double) {
+        if trace || transparent || scene.needsTrace {
+            let start = monotonicSeconds()
+            let renderer = try PathTracer(scene,engine:self,resolution:resolution)
+            let pixels = try renderer.render(width,height,spp,transparent:transparent,denoise:denoise)
+            return (pixels,(monotonicSeconds()-start)*1000)
+        }
         guard let root = scene.combinedNode else {
             throw DSLError("Scene has no visible parts to render")
         }

@@ -100,7 +100,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "script": {"type": "string", "description": "solv3d (.s3d) script source"},
-                "exports": {"type": "array", "items": {"type": "string"}, "description": "GLB, STL, OBJ, MJCF XML and URDF. Optional exchange tools add STEP, IGES, BREP, 3MF, USDZ and other mesh formats. Blender adds FBX and BLEND."},
+                "exports": {"type": "array", "items": {"type": "string"}, "description": "GLB, STL, OBJ, MJCF XML and URDF. Built in glTF, 3MF, PLY, OFF, AMF, X3D and WRL. Optional exchange tools add STEP, IGES, BREP and USDZ. Blender adds FBX and BLEND."},
                 "res": {"type": "integer", "description": "Mesh export voxel resolution (default 72)"},
             },
             "required": ["script"],
@@ -120,15 +120,16 @@ TOOLS = [
     },
     {
         "name": "render",
-        "description": "Render a studio image on Metal or a basic CPU preview and optionally export geometry.",
+        "description": "Render with native path tracing, Metal, CPU preview or optional Blender Cycles. Transparent PNG uses native path tracing.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "script": {"type": "string"},
                 "out": {"type": "string", "description": "Output PNG path"},
                 "size": {"type": "string", "description": "WxH e.g. 1280x720"},
+                "transparent": {"type": "boolean"},
                 "spp": {"type": "integer", "description": "Samples per pixel"},
-                "engine": {"type": "string", "enum": ["native", "cycles"], "description": "Cycles requires Blender."},
+                "engine": {"type": "string", "enum": ["native", "trace", "cycles"], "description": "Cycles requires Blender."},
                 "exports": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["script"],
@@ -239,6 +240,8 @@ def handle_call(name, arguments):
     if name == "render":
         out_path = arguments.get("out") or os.path.join(out_dir, "solv3d_render.png")
         cli = ["render", "--json", "--out", out_path]
+        if arguments.get("transparent"):
+            cli.append("--transparent")
         if "engine" in arguments:
             cli += ["--engine", arguments["engine"]]
         if "size" in arguments:

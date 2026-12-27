@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from pathlib import Path
 
 from test_engine import BIN, evaluate, run
@@ -41,6 +42,54 @@ class Surface(unittest.TestCase):
             script = f'part=text("{text}",size=1,h={height})'
             self.assertFalse(evaluate(script, status=1)["ok"])
 
+    def test_native_trace(self):
+        scene = """plate=box(3,2,0.3) | mat("lacquer",clearcoat=0.65)
+glass=cyl(0.6,0.5) | at(0,0,0.4) | mat("glass",ior=1.51)
+light(at=[(2,-3,5),(-2,2,5)],radius=0.6,power=20)
+camera((3,-4,6),look=(0,0,0),focus=7.81,aperture=0.1)
+"""
+        path = self.folder / "camera.png"
+
+        def render():
+            result = run(
+                "render",
+                "--json",
+                "--engine",
+                "trace",
+                "--transparent",
+                "--size",
+                "96x72",
+                "--spp",
+                "4",
+                "--out",
+                path,
+                "-",
+                src=scene,
+            )
+            self.assertEqual(result["gpu"], "solv3d CPU trace")
+            return path.read_bytes()
+
+        png = render()
+        self.assertEqual(render(), png)
+        self.assertEqual(struct.unpack_from(">IIBB", png, 16), (96, 72, 8, 6))
+        pos = 8
+        compressed = bytearray()
+        while pos < len(png):
+            n, kind = struct.unpack_from(">I4s", png, pos)
+            if kind == b"IDAT":
+                compressed.extend(png[pos + 8 : pos + 8 + n])
+            pos += n + 12
+        data = zlib.decompress(compressed)
+        stride = 96 * 4 + 1
+        self.assertEqual(len(data), stride * 72)
+        self.assertEqual(set(data[::stride]), {0})
+        alpha = [a for y in range(72) for a in data[y * stride + 4 : (y + 1) * stride : 4]]
+        self.assertIn(0, alpha)
+        self.assertIn(255, alpha)
+        self.assertTrue(any(0 < a < 255 for a in alpha))
+        for op in ["camera((1,1,1),focus=0)", "light(at=[],radius=1)", "light(radius=-1)"]:
+            self.assertFalse(evaluate("part=box(1,1,1)\n" + op, status=1)["ok"])
+
     def test_uv_and_embedded_maps(self):
         run(
             "render",
@@ -59,6 +108,10 @@ class Surface(unittest.TestCase):
         path = self.folder / "test.glb"
         obj = self.folder / "test.obj"
         run("eval", "--json", "--export", path, "--export", obj, model)
+        preview = self.folder / "preview.png"
+        result = run("render", "--json", "--out", preview, "--spp", "2", "--size", "80x60", model)
+        self.assertEqual(result["gpu"], "solv3d CPU trace")
+        self.assertTrue(preview.stat().st_size > 128)
         doc, b = glb(path)
         prim = doc["meshes"][0]["primitives"][0]
         mat = doc["materials"][prim["material"]]
@@ -112,7 +165,7 @@ class Surface(unittest.TestCase):
     def test_standalone(self):
         exe = Path(shutil.copy2(BIN, self.folder))
         env = dict(os.environ, SOLV3D_ROOT=str(self.folder), SOLV3D_PYTHON=str(self.folder / "absent"))
-        args = [str(exe), "eval", "--json"]
+        args = [str(exe), "render", "--json", "--engine", "trace", "--size", "64x64", "--out", "label.png"]
         files = [
             self.folder / ("label." + ext)
             for ext in ("glb", "stl", "obj", "off", "ply", "amf", "wrl", "x3d", "3mf", "gltf")
@@ -124,6 +177,7 @@ class Surface(unittest.TestCase):
         p = subprocess.run(args + [model], cwd=self.folder, env=env, capture_output=True, timeout=90)
         self.assertEqual(p.returncode, 0, (p.stdout[:300], p.stderr[:300]))
         self.assertTrue(json.loads(p.stdout)["ok"])
+        self.assertTrue((self.folder / "label.png").is_file())
         self.assertTrue(all(f.stat().st_size > 64 for f in files))
         with zipfile.ZipFile(self.folder / "label.3mf") as z:
             self.assertIsNone(z.testzip())
