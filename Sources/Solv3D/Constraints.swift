@@ -526,6 +526,19 @@ public final class SceneEvaluator {
             let d = Float(try expectNumber(a.named("d") ?? a.pos(1), loc: loc))
             let r = Float(try expectNumber(a.named("round") ?? .number(0), loc: loc))
             return try sketchValue(Sketch.roundedRect(width:w, depth:d, radius:r))
+        case "thread":
+            let diameter = Float(try expectNumber(a.named("d") ?? a.pos(0),loc:loc))
+            let pitch = Float(try expectNumber(a.named("pitch") ?? a.pos(1),loc:loc))
+            let height = Float(try expectNumber(a.named("h") ?? a.pos(2),loc:loc))
+            let depth = Float(try expectNumber(a.named("depth") ?? .number(Double(pitch)*0.6),loc:loc))
+            guard case let .string(hand) = a.named("hand") ?? .string("right"),
+                  ["right","left"].contains(hand), diameter.isFinite, pitch.isFinite,
+                  pitch >= 1e-6, height > 0, height/pitch <= 64.00001, depth > 0, depth < diameter/2 else {
+                throw DSLError("expected thread(d,pitch,h,depth,hand) with positive pitch, height up to 64 turns, depth below radius, left or right hand",loc:loc)
+            }
+            let node = SDFNode.thread(ScrewThread(radius:diameter/2,halfHeight:height/2,
+                pitch:pitch,depth:depth,hand:hand=="right" ? 1 : -1))
+            return .shape(node,node.conservativeAABB(),0)
         case "gear":
             let raw = try expectNumber(a.named("teeth") ?? a.pos(0),loc:loc)
             let module = try expectNumber(a.named("module") ?? a.pos(1),loc:loc)

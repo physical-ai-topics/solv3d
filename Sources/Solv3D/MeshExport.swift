@@ -39,6 +39,7 @@ public enum MeshExporter {
             mesh.flatShaded = unit.flatShaded
             return mesh
         }
+        if let mesh = ScrewThread.mesh(part,resolution) { return mesh }
         if let section = Prism.make(part.node, segments: max(24, 4 * ((resolution + 3) / 4))),
            let mesh = section.mesh(part) { return mesh }
         let fieldEvaluator = DistanceField(part.node)

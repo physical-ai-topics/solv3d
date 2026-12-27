@@ -20,6 +20,8 @@ public enum SpecText {
     - `extrude([(0,0),(8mm,0),(0,5mm)], h=4mm)`  # simple XY polygon, centered on Z
     - `revolve([(0,0),(5mm,0),(4mm,6mm),(0,6mm)])`  # (radius,Z) around Z
     - `tube(points=[(0,0,0),(0,0,4mm),(4mm,0,4mm)], r=1mm)`
+    - `thread(d=12mm,pitch=2mm,h=30mm,depth=1.15mm,hand="right")` # single-start helix, mesh only
+      Major diameter d, radial depth (default 0.6*pitch), up to 64 turns, "left" or "right".
     - `gear(teeth=20,module=2mm,h=8mm,bore=12mm,pressure=20)`  # bore diameter, sampled involute
     - `rect2d(44mm,32mm,round=5mm)` and `circle2d(9mm,segments=36)` return XY point lists
     - `loft(profiles=[foot,neck],z=[0,32mm])`  # same vertex counts, matching vertex order, increasing Z
@@ -102,6 +104,8 @@ public enum SpecText {
     CLI exit 1 indicates an error, 2 indicates failed checks. Volume measures solid material.
     `watertight` checks directed edge pairs on extracted meshes. Interference checks use samples.
     `animate --check-only --all-pairs --param t=0:1 --frames 48 --report checks.json model.s3d` includes both endpoints.
+    `animate --out assembly.glb --param t=0:1 --frames 121 --fps 24 scene.s3d` exports transforms
+    and the camera. Keep the shape of each part and materials fixed. Add `--verify` to gate output.
     `grasp --mass-g 500 --budget 10` runs the bundled MuJoCo bottle task. `inspect model.glb` audits a mesh.
 
     `render --engine trace --out model.png --spp 64 model.s3d` runs the built-in CPU path tracer.

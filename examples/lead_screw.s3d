@@ -1,0 +1,18 @@
+// A single-start helix and a nut cut with the same pitch.
+// A full turn of the shaft advances the captive nut by one pitch.
+param t = 0 in [0,1]
+_pitch = 2mm
+_turn = 360*t
+shaft = thread(d=12mm,pitch=_pitch,h=30mm,depth=1.15mm)
+      | rot(0,0,_turn)
+      | mat("steel",roughness=0.29)
+_tool = thread(d=12.6mm,pitch=_pitch,h=12mm,depth=1.15mm)
+nut = hex(10mm,6mm) | cut(_tool)
+    | at(0,0,-6mm-_pitch*t) | mat("brass",roughness=0.32)
+camera((45mm,-69mm,38mm),look=(0,0,0),fov=26)
+studio("dark")
+ensures {
+  watertight(shaft)
+  watertight(nut)
+  no_intersection(shaft,nut)
+}

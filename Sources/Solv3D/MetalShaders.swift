@@ -105,6 +105,15 @@ public enum MetalShaderSource {
                     dStack[dTop++] = float2(length(pa - ba * h) - op.p0.w, 0.0f);
                     break;
                 }
+                case 13: { // Single-start screw thread
+                    float phase = p.z/op.p0.z - atan2(p.y,p.x)*op.p1.x;
+                    float drop = clamp((abs(phase-round(phase))-0.0625f)/0.375f,0.0f,1.0f);
+                    float dr = length(p.xy)-op.p0.x;
+                    float flank = (dr+op.p0.w*drop)*op.p1.y;
+                    float radial = max(dr,min(dr+op.p0.w,flank));
+                    dStack[dTop++] = float2(max(radial,abs(p.z)-op.p0.y),0.0f);
+                    break;
+                }
                 case 6: { // Hex prism
                     const float3 k = float3(-0.866025404f, 0.5f, 0.577350269f);
                     float3 q = abs(p);

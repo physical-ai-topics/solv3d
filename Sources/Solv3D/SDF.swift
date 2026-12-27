@@ -123,6 +123,7 @@ public indirect enum SDFNode: Sendable {
     case contours([[Vec2]], halfHeight: Float)
     case profile([Vec2], halfHeight: Float, revolve: Bool)
     case loft([[Vec2]], [Float])
+    case thread(ScrewThread)
     case hexPrism(radius: Float, halfHeight: Float)
 
     case union(SDFNode, SDFNode, k: Float)
@@ -176,6 +177,9 @@ public extension SDFNode {
             let r = x.max()!, lo = y.min()!, hi = y.max()!
             if revolve { return AABB(min: Vec3(-r, -r, lo), max: Vec3(r, r, hi)) }
             return AABB(min: Vec3(x.min()!, lo, -h), max: Vec3(r, hi, h))
+        case .thread(let screw):
+            let half = Vec3(screw.radius,screw.radius,screw.halfHeight)
+            return AABB(min:-half,max:half)
         case let .hexPrism(r, hh):
             let rx = r * 1.155
             return AABB(min: Vec3(-rx, -rx, -hh), max: Vec3(rx, rx, hh))
@@ -239,7 +243,7 @@ public extension SDFNode {
         if coarse.isEmpty { return coarse }
         // Fast path for pure axis-aligned primitives
         switch self {
-        case .box, .sphere, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile, .contours, .loft:
+        case .box, .sphere, .thread, .cylinder, .cone, .torus, .capsule, .hexPrism, .profile, .contours, .loft:
             return coarse
         default:
             break
@@ -369,6 +373,7 @@ public enum SDFOpcode: Int32 {
     case opUnion = 10
     case opSub = 11
     case opIntersect = 12
+    case primThread = 13
 
     case modRound = 20
     case modShell = 21
@@ -431,7 +436,7 @@ public enum SDFCompiler {
         var p = 0, d = 0
         for op in ops {
             switch op.opcode {
-            case 0...6, 9: d += 1
+            case 0...6, 9, 13: d += 1
             case 10...12: d -= 1
             case 30, 32...38: p += 1
             case 31, 39: p -= 1
@@ -499,6 +504,7 @@ public enum SDFCompiler {
                 ops.append(GPUOp(opcode: .profileEdge, p0: Vec4(a.x, a.y, b.x, b.y)))
             }
             ops.append(GPUOp(opcode: .profileEnd, i0: revolve ? 1 : 0, p0: Vec4(hh, 0, 0, 0)))
+        case .thread(let screw): ops.append(screw.op)
         case let .hexPrism(r, hh):
             ops.append(GPUOp(opcode: .primHex, p0: Vec4(r, hh, 0, 0)))
 
@@ -633,6 +639,13 @@ public enum SDFEvaluator {
                 let h = clamp(simd_dot(pa, ba) / max(simd_dot(ba, ba), 1e-8), 0.0, 1.0)
                 let d = simd_length(pa - ba * h) - op.p0.w
                 dStack[dTop] = Vec2(d, 0); dTop += 1
+            case 13: // Single-start screw thread
+                let phase = p.z/op.p0.z - atan2(p.y,p.x)*op.p1.x
+                let dr = hypot(p.x,p.y)-op.p0.x
+                let flank = (dr+op.p0.w*ScrewThread.drop(phase))*op.p1.y
+                let radial = max(dr,min(dr+op.p0.w,flank))
+                dStack[dTop] = Vec2(max(radial,abs(p.z)-op.p0.y),0)
+                dTop += 1
             case 6: // Hex prism (Z-up)
                 let k = Vec3(-0.866025404, 0.5, 0.577350269)
                 var q = simd_abs(p)

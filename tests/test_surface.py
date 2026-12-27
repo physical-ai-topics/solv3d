@@ -162,6 +162,43 @@ camera((3,-4,6),look=(0,0,0),focus=7.81,aperture=0.1)
         center = evaluate(src)["diagnostics"]["parts"][0]["center_of_mass"]
         self.assertAlmostEqual(center[0], 0.5, delta=0.005)
 
+    def test_threads(self):
+        path = self.folder / "screw.glb"
+        for hand in ("left", "right"):
+            src = f'shaft=thread(d=10mm,pitch=2mm,h=4mm,depth=1mm,hand="{hand}")'
+            evaluate(src + "\nensures { watertight(shaft) }", "--export", path)
+            doc, b = glb(path)
+            i = doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]
+            offset = doc["bufferViews"][doc["accessors"][i]["bufferView"]]["byteOffset"]
+            points = [
+                struct.unpack_from("<fff", b, offset + j * 12) for j in range(doc["accessors"][i]["count"])
+            ]
+            # A quarter turn and a quarter pitch must reach the next crest.
+            radii = [abs(z) for x, y, z in points if abs(x) < 1e-7 and abs(y - 0.0005) < 1e-7]
+            self.assertEqual(len(radii), 2)
+            expected = [0.005, 0.004] if hand == "right" else [0.004, 0.005]
+            for value, target in zip(radii, expected):
+                self.assertAlmostEqual(value, target, places=7)
+        for invalid in [
+            "thread(1,0,1)",
+            "thread(1,1,1,depth=0.5)",
+            "thread(2,1,65)",
+            'thread(2,1,1,hand="other")',
+        ]:
+            self.assertFalse(evaluate("s=" + invalid, status=1)["ok"])
+        info = run(
+            "animate",
+            "--param",
+            "t=0:1",
+            "--frames",
+            "5",
+            "--verify",
+            "--out",
+            path,
+            "examples/lead_screw.s3d",
+        )
+        self.assertTrue(info["all_frames_passed"])
+
     def test_motion_clip(self):
         model = self.folder / "motion.s3d"
         path = self.folder / "motion.glb"

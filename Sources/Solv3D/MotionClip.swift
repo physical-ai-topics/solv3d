@@ -29,10 +29,9 @@ private struct Pose {
         return q / sqrt((q * q).sum())
     }
 
-    static func object(_ m: simd_float4x4) throws -> Pose {
+    static func object(_ m: simd_float4x4, scale: Float) throws -> Pose {
         func project(_ v: Vec4) -> Vec3 { Vec3(v.x, v.z, -v.y) }
         let (a, b, c, d) = m.columns
-        let scale = simd_length(project(a))
         guard scale.isFinite, scale > 0 else { throw DSLError("invalid object scale") }
         let q = quaternion(project(a) / scale, project(c) / scale, -project(b) / scale)
         return Pose(t: project(d), r: q, s: scale)
@@ -75,10 +74,12 @@ struct MotionClip {
         for (i, part) in parts.enumerated() {
             var node = part.node
             var matrix = Mat4Util.identity
+            var scale: Float = 1
             strip: while true {
                 switch node {
                 case .material(let child, _): node = child
-                case .transform(let child, let m, _, _):
+                case .transform(let child, let m, _, let factor):
+                    scale *= factor
                     matrix = matrix * m
                     node = child
                 default: break strip
@@ -97,7 +98,7 @@ struct MotionClip {
                 throw DSLError(
                     "part '\(part.name)' changes geometry. Animate transforms after all booleans, or export MP4")
             }
-            tracks[i].append(try Pose.object(matrix))
+            tracks[i].append(try Pose.object(matrix, scale: scale))
         }
         if let pose = try Pose.camera(frame) { camera.append(pose) }
     }
